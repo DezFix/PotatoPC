@@ -209,6 +209,23 @@ function Build-Page_service {
     }
     [void]$L.Body.Children.Add($sec.Root)
 
+    # Починки «если сломалось»: скрипты из scripts\_fixes, у каждого есть возврат (*.undo.ps1).
+    $ui.Fix = @{}
+    $fixes = @(Get-FixScripts)
+    if ($fixes.Count -gt 0) {
+        $fs = New-Section -Title 'Если что-то сломалось после обновления'
+        foreach ($f in $fixes) {
+            $st = New-Text -Text '' -Size 11 -Color 'Ok' -Margin (0, 0, 10, 0)
+            $st.VerticalAlignment = 'Center'
+            $run = New-Button -Text 'Исправить' -Kind Small -Tag $f.Id -OnClick { Start-Fix -Id $this.Tag }
+            $back = New-Button -Text 'Вернуть' -Kind Small -Tag $f.Id -ToolTip 'Вернуть как было до исправления' -OnClick { Start-Fix -Id $this.Tag -Undo }
+            $back.Margin = New-Thickness 8, 0, 0, 0
+            $ui.Fix[$f.Id] = @{ Status = $st; Undo = $back }
+            [void]$fs.Body.Children.Add((New-Row -Left (New-IconTile -Icon $f.Icon) -Main (New-TitleBlock -Title $f.Name -Sub $f.Desc) -Right @($st, $run, $back)))
+        }
+        [void]$L.Body.Children.Add($fs.Root)
+    }
+
     # Расписание
     $ui.MaintToggle = New-Toggle -OnClick { Switch-Maintenance -On ([bool]$this.IsChecked) }
     $ms = New-Section -Title 'Автообслуживание' -Right @($ui.MaintToggle)
@@ -292,6 +309,55 @@ function Show-Page_service {
     if ($s.On -and $s.Next) { $t += ' Следующий: ' + $s.Next.ToString('dd.MM.yyyy HH:mm') + '.' }
     $ui.MaintState.Text = $t
     Update-PotatoDataSizes
+    Update-FixStates
+}
+
+function Get-FixScripts {
+    # Разовые починки: scripts\_fixes\<имя>.ps1 и возврат <имя>.undo.ps1. Шапка как у твика.
+    $dir = Join-Path $ScriptsFolder '_fixes'
+    $list = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undo.ps1' } | Sort-Object Name)) {
+        $h = Read-PluginHeader -Path $f.FullName
+        $undo = Join-Path $dir ($f.BaseName + '.undo.ps1')
+        $icon = [string]$h['ICON']
+        if (-not $script:IconPaths.ContainsKey($icon)) { $icon = 'wrench' }
+        $list += [pscustomobject]@{
+            Id = $f.BaseName; Path = $f.FullName; UndoPath = $(if (Test-Path -LiteralPath $undo) { $undo } else { '' })
+            Name = [string]$h['NAME']; Desc = [string]$h['DESC']; Icon = $icon; Check = [string]$h['CHECK']; Timeout = 300
+        }
+    }
+    return $list
+}
+
+function Update-FixStates {
+    $ui = $script:SvUi
+    if (-not $ui -or -not $ui.Fix) { return }
+    foreach ($f in @(Get-FixScripts)) {
+        $r = $ui.Fix[$f.Id]
+        if (-not $r) { continue }
+        $on = $false
+        if ($f.Check) { try { $on = [bool](& ([scriptblock]::Create($f.Check))) } catch {} }
+        $r.Status.Text = if ($on) { '✓ исправлено' } else { '' }
+        $r.Undo.IsEnabled = $on -and [bool]$f.UndoPath
+    }
+}
+
+function Start-Fix {
+    param([string]$Id, [switch]$Undo)
+    $f = @(Get-FixScripts | Where-Object { $_.Id -eq $Id })[0]
+    if (-not $f) { return }
+    $path = if ($Undo) { $f.UndoPath } else { $f.Path }
+    if (-not $path) { return }
+    $msg = if ($Undo) { 'Вернуть как было?' + "`n`n  • " + $f.Name } else { $f.Name + '?' + "`n`n" + $f.Desc }
+    if (-not (Show-Confirm -Message $msg -Title 'Обслуживание' -Warning:(-not $Undo))) { return }
+    $p = [pscustomobject]@{ Path = $path; Name = $f.Name; Timeout = $f.Timeout }
+    $title = $(if ($Undo) { 'Возврат: ' } else { '' }) + $f.Name
+    Start-BgTask -Name $title -Vars @{ P = $p; T = $title } -Script {
+        $ok = Invoke-Plugin -Plugin $P
+        if ($ok) { Write-Log 'Готово' 'ok' } else { Write-Log 'Не получилось - подробности выше' 'err' }
+        Add-History -Kind 'service' -Name $T -Result $(if ($ok) { 'ok' } else { 'fail' })
+        return $ok
+    } -OnDone { Update-FixStates } | Out-Null
 }
 
 function Start-Repair {

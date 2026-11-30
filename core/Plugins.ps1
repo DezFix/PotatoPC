@@ -88,7 +88,9 @@ function Get-Plugins {
     if ($script:PluginCache -and -not $Force) { return $script:PluginCache }
     $list = New-Object System.Collections.ArrayList
     if (-not (Test-Path -LiteralPath $ScriptsFolder)) { $script:PluginCache = @(); return @() }
-    $files = @(Get-ChildItem -LiteralPath $ScriptsFolder -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName)
+    # Папки на «_» - не твики (например, _fixes: разовые починки для вкладки «Обслуживание»).
+    $files = @(Get-ChildItem -LiteralPath $ScriptsFolder -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName.Substring($ScriptsFolder.Length).TrimStart('\') -notmatch '^_' } | Sort-Object FullName)
     foreach ($f in $files) {
         $h = Read-PluginHeader -Path $f.FullName
         $catDir = $f.Directory
