@@ -32,6 +32,7 @@ function Get-LookPaths {
         PolDsh = 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh'
         PolFeeds = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds'
         Ctx    = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
+        Stuck  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
     }
 }
 
@@ -46,14 +47,14 @@ function Get-LookIconIds {
 }
 
 function Get-LookKeys {
-    return @('theme', 'accent', 'wp', 'transp', 'anim', 'pc', 'bin', 'user', 'net', 'cp', 'align', 'search', 'taskview', 'widgets', 'chat', 'small',
+    return @('theme', 'accent', 'wp', 'transp', 'anim', 'pc', 'bin', 'user', 'net', 'cp', 'pos', 'align', 'search', 'taskview', 'widgets', 'chat', 'small',
              'recommended', 'tips', 'seconds', 'ext', 'hidden', 'openTo', 'ctx')
 }
 
 function Get-LookLabels {
     return @{ theme = 'Тема'; accent = 'Цвет акцента'; wp = 'Обои'; transp = 'Прозрачность'; anim = 'Анимации'
         pc = '«Этот компьютер»'; bin = 'Корзина'; user = 'Папка пользователя'; net = 'Сеть'; cp = 'Панель управления'
-        align = 'Выравнивание панели'; search = 'Поиск'; taskview = 'Представление задач'; widgets = 'Виджеты'; chat = 'Copilot / Кортана'; small = 'Маленькие значки'
+        pos = 'Положение панели задач'; align = 'Выравнивание панели'; search = 'Поиск'; taskview = 'Представление задач'; widgets = 'Виджеты'; chat = 'Copilot / Кортана'; small = 'Маленькие значки'
         recommended = 'Рекомендуемое в Пуске'; tips = 'Реклама в Пуске'; seconds = 'Секунды на часах'
         ext = 'Расширения файлов'; hidden = 'Скрытые файлы'; openTo = 'Проводник открывает'; ctx = 'Меню правой кнопки' }
 }
@@ -65,7 +66,7 @@ function Get-LookDefaults {
     $w10 = ($Os -eq 10)
     return @{ theme = 'light'; accent = '#0078D4'; wp = 'image'; transp = $true; anim = $true
         pc = $false; bin = $true; user = $false; net = $false; cp = $false
-        align = $(if ($w10) { 'left' } else { 'center' }); search = 'box'; taskview = $true; widgets = $true
+        pos = 'bottom'; align = $(if ($w10) { 'left' } else { 'center' }); search = 'box'; taskview = $true; widgets = $true
         chat = $(if ($w10) { $true } else { $Build -lt 26100 }); small = $false
         recommended = $true; tips = $true; seconds = $false
         ext = $false; hidden = $false; openTo = 'home'; ctx = $(if ($w10) { 'classic' } else { 'new' }) }
@@ -108,6 +109,7 @@ function Get-LookOptions {
             (& $tog 'cp' 'Панель управления' 'Классические настройки Windows')) }
         'taskbar' {
             if ($w10) { return @(
+                (& $seg 'pos' 'Положение на экране' 'С какой стороны экрана стоит панель задач' @(@('bottom', 'Снизу'), @('top', 'Сверху'), @('left', 'Слева'), @('right', 'Справа')))
                 (& $tog 'small' 'Маленькие значки' 'Панель задач становится тоньше, как в Windows 7')
                 (& $seg 'search' 'Поиск' 'Поле поиска занимает пол-панели' @(@('hidden', 'Скрыть'), @('icon', 'Значок'), @('box', 'Поле')))
                 (& $tog 'taskview' 'Представление задач' 'Кнопка переключения окон и рабочих столов')
@@ -118,7 +120,8 @@ function Get-LookOptions {
                 (& $seg 'search' 'Поиск' 'Поле поиска занимает много места' @(@('hidden', 'Скрыть'), @('icon', 'Значок'), @('box', 'Поле')))
                 (& $tog 'taskview' 'Представление задач' 'Кнопка переключения окон и рабочих столов')
                 (& $tog 'widgets' 'Виджеты' 'Погода и новости. Работают в фоне')
-                (& $tog 'chat' 'Copilot' 'Кнопка ИИ-помощника Microsoft. В новых версиях Windows её может уже не быть')) }
+                (& $tog 'chat' 'Copilot' 'Кнопка ИИ-помощника Microsoft. В новых версиях Windows её может уже не быть')
+                @{ Kind = 'info'; Label = 'Положение на экране'; Hint = 'Windows 11 держит панель задач только снизу - перенести её вверх или вбок система не даёт.' }) }
         'start' {
             if ($w10) { return @(
                 (& $tog 'recommended' 'Часто используемые' 'Список частых и недавних программ и файлов')
@@ -146,6 +149,7 @@ function Get-LookReg {
         $k = Get-Item -LiteralPath $Path -ErrorAction Stop
         $v = $k.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
         if ($null -eq $v) { return $Default }
+        if ($v -is [array]) { return , $v }   # иначе byte[] развалится на отдельные байты
         return $v
     } catch { return $Default }
 }
@@ -181,6 +185,11 @@ function Get-LookState {
     foreach ($k in $ids.Keys) {
         $v = Get-LookReg $P.Icons $ids[$k] $null
         $s[$k] = if ($null -eq $v) { [bool]$d[$k] } else { ([int]$v -eq 0) }
+    }
+    $s.pos = 'bottom'
+    if ($w10) {
+        $st = Get-LookReg $P.Stuck 'Settings' $null
+        if ($st -is [byte[]] -and $st.Length -gt 12) { $s.pos = switch ([int]$st[12]) { 0 { 'left' } 1 { 'top' } 2 { 'right' } default { 'bottom' } } }
     }
     $s.align = if ($w10) { 'left' } elseif ([int](Get-LookReg $P.Adv 'TaskbarAl' 1) -eq 0) { 'left' } else { 'center' }
     $sm = [int](Get-LookReg $P.Search 'SearchboxTaskbarMode' 2)
@@ -258,6 +267,15 @@ function Get-LookOps {
         { $_ -in 'pc', 'bin', 'user', 'net', 'cp' } {
             $id = (Get-LookIconIds)[$Key]
             return @(@{ P = $P.Icons; N = $id; V = $(if ($Value) { 0 } else { 1 }); T = 'DWord' }, @{ P = ($P.Icons -replace 'NewStartPanel$', 'ClassicStartMenu'); N = $id; V = $(if ($Value) { 0 } else { 1 }); T = 'DWord'; Soft = $true })
+        }
+        'pos' {
+            # StuckRects3\Settings: 12-й байт - сторона экрана (0 слева, 1 сверху, 2 справа, 3 снизу). Только Windows 10.
+            if (-not $w10) { return @() }
+            $st = Get-LookReg $P.Stuck 'Settings' $null
+            if (-not ($st -is [byte[]]) -or $st.Length -le 12) { throw 'нет данных о панели задач (StuckRects3)' }
+            $nb = [byte[]]$st.Clone()
+            $nb[12] = switch ($Value) { 'left' { 0 } 'top' { 1 } 'right' { 2 } default { 3 } }
+            return @(@{ P = $P.Stuck; N = 'Settings'; V = $nb; T = 'Binary' })
         }
         'align' { if ($w10) { return @() }; return @(@{ P = $P.Adv; N = 'TaskbarAl'; V = $(if ($Value -eq 'left') { 0 } else { 1 }); T = 'DWord' }) }
         'search' { $v = switch ($Value) { 'hidden' { 0 } 'icon' { 1 } default { 2 } }; return @(@{ P = $P.Search; N = 'SearchboxTaskbarMode'; V = $v; T = 'DWord' }) }
@@ -393,10 +411,13 @@ function Invoke-LookApply {
     $lbl = Get-LookLabels
     $all = @()
     $byKey = @{}
-    foreach ($k in $Changes.Keys) { $ops = @(Get-LookOps -Key $k -Value $Changes[$k] -Os $Os -WpPath $WpPath); $byKey[$k] = $ops; $all += $ops }
+    $okKeys = @(); $fail = @()
+    foreach ($k in @($Changes.Keys)) {
+        try { $ops = @(Get-LookOps -Key $k -Value $Changes[$k] -Os $Os -WpPath $WpPath); $byKey[$k] = $ops; $all += $ops }
+        catch { $fail += $k; Write-Log ('Внешний вид: «' + $lbl[$k] + '» - ' + $_.Exception.Message) 'warn' }
+    }
     $snap = Save-LookSnapshot -Ops $all
     Write-Log ('Как было - сохранено: ' + $snap)
-    $okKeys = @(); $fail = @()
     foreach ($k in $byKey.Keys) {
         $good = $true
         foreach ($op in $byKey[$k]) {
@@ -527,7 +548,7 @@ function Get-LookChanges {
     $ch = @{}
     foreach ($k in (Get-LookKeys)) {
         if ($ui.Os -eq 10 -and $k -in @('align', 'ctx')) { continue }
-        if ($ui.Os -ne 10 -and $k -eq 'small') { continue }
+        if ($ui.Os -ne 10 -and $k -in @('small', 'pos')) { continue }
         if ($ui.S[$k] -ne $ui.Cur[$k]) { $ch[$k] = $ui.S[$k] }
     }
     return $ch
@@ -665,6 +686,13 @@ function New-LookPreview {
     $acc = [string]$s.accent
     $W = 800; $H = 452
     $tbH = if ($w10) { if ($s.small) { 32 } else { 40 } } else { 44 }
+    # Сторона экрана (только Windows 10). Для боковой панели $vW - её ширина; $ox/$oy/$rx - сдвиг содержимого стола.
+    $pos = if ($w10) { [string]$s.pos } else { 'bottom' }
+    $vert = ($pos -eq 'left' -or $pos -eq 'right')
+    $vW = if ($s.small) { 48 } else { 62 }
+    $ox = if ($pos -eq 'left') { $vW } else { 0 }
+    $oy = if ($pos -eq 'top') { $tbH } else { 0 }
+    $rx = if ($pos -eq 'right') { $vW } else { 0 }
 
     $cv = New-Object System.Windows.Controls.Canvas
     $cv.Width = $W; $cv.Height = $H; $cv.ClipToBounds = $true
@@ -721,7 +749,7 @@ function New-LookPreview {
         $cell = New-LkBox -W 76 -Child $sp; $cell.Padding = New-Thickness 2, 6, 2, 6
         [void]$icons.Children.Add($cell)
     }
-    if ($icons.Children.Count) { [void]$cv.Children.Add((New-LkZone -Child $icons -Zone 'icons' -X 10 -Y 10)) }
+    if ($icons.Children.Count) { [void]$cv.Children.Add((New-LkZone -Child $icons -Zone 'icons' -X (10 + $ox) -Y (10 + $oy))) }
 
     # окно Проводника
     $homeName = if ($w10) { 'Быстрый доступ' } else { 'Главная' }
@@ -760,12 +788,12 @@ function New-LookPreview {
     }
     [void]$wd.Children.Add($files)
     $win.Child = $wd
-    [void]$cv.Children.Add((New-LkZone -Child $win -Zone 'explorer' -R 9 -X 210 -Y 34))
+    [void]$cv.Children.Add((New-LkZone -Child $win -Zone 'explorer' -R 9 -X (210 + $ox) -Y (34 + $oy)))
 
     # меню правой кнопки
     if ($ui.Sel -eq 'context') {
         $cm = New-Stack
-        $cmb = New-LkBox -W 210 -Bg $(if ($s.theme -eq 'dark') { '#2B2B2B' } else { '#F9F9F9' }) -R 8 -X 580 -Y 30 -Child $cm
+        $cmb = New-LkBox -W 210 -Bg $(if ($s.theme -eq 'dark') { '#2B2B2B' } else { '#F9F9F9' }) -R 8 -X (580 - $rx) -Y (30 + $oy) -Child $cm
         $cmb.Padding = New-Thickness 5
         $cmb.Effect = New-Object System.Windows.Media.Effects.DropShadowEffect -Property @{ BlurRadius = 20; ShadowDepth = 4; Opacity = 0.45 }
         if ($s.ctx -eq 'new' -and -not $w10) {
@@ -791,7 +819,9 @@ function New-LookPreview {
     if ($ui.Sel -eq 'start') {
         if ($w10) {
             $st = New-Object System.Windows.Controls.DockPanel
-            $stb = New-LkBox -W 420 -H 300 -Bg $pal.Win -X 0 -Y ($H - $tbH - 300) -Child $st
+            $sx = switch ($pos) { 'left' { $vW } 'right' { $W - $vW - 420 } default { 0 } }
+            $sy = switch ($pos) { 'top' { $tbH } 'bottom' { $H - $tbH - 300 } default { $H - 300 } }
+            $stb = New-LkBox -W 420 -H 300 -Bg $pal.Win -X $sx -Y $sy -Child $st
             $l = New-Stack; $lb = New-LkBox -W 170 -Bg $pal.Side -Child $l; $lb.Padding = New-Thickness 12
             $rows = @()
             if ($s.recommended) { $rows += @(@('Часто используемые', 1), @('Браузер', 0), @('Word', 0), @('Калькулятор', 0)) }
@@ -844,23 +874,27 @@ function New-LookPreview {
     }
 
     # панель задач
-    $tb = New-LkBox -W $W -H $tbH -Bg $pal.Tb -X 0 -Y ($H - $tbH)
+    if ($vert) { $tb = New-LkBox -W $vW -H $H -Bg $pal.Tb -X $(if ($pos -eq 'left') { 0 } else { $W - $vW }) -Y 0 }
+    else { $tb = New-LkBox -W $W -H $tbH -Bg $pal.Tb -X 0 -Y $(if ($pos -eq 'top') { 0 } else { $H - $tbH }) }
     Add-LkClick $tb 'taskbar'
     if ($ui.Sel -eq 'taskbar') { $tb.BorderBrush = Get-Brush 'Accent'; $tb.BorderThickness = New-Thickness 2 }
     $dp = New-Object System.Windows.Controls.DockPanel
-    $dp.Margin = New-Thickness $(if ($w10) { 0 } else { 8 }), 0, 8, 0
-    $iH = if ($w10) { $tbH } else { 36 }; $iR = if ($w10) { 0 } else { 6 }; $iW = if ($w10) { if ($s.small) { 34 } else { 46 } } else { 36 }
+    $dp.Margin = if ($vert) { New-Thickness 0, 0, 0, 6 } else { New-Thickness $(if ($w10) { 0 } else { 8 }), 0, 8, 0 }
+    $iH = if ($vert) { 40 } elseif ($w10) { $tbH } else { 36 }; $iR = if ($w10) { 0 } else { 6 }
+    $iW = if ($vert) { $vW } elseif ($w10) { if ($s.small) { 34 } else { 46 } } else { 36 }
     # трей и часы
-    $tray = New-Stack -Orientation Horizontal
+    $tray = New-Stack -Orientation $(if ($vert) { 'Vertical' } else { 'Horizontal' })
     $tray.VerticalAlignment = 'Center'
+    if ($vert) { $tray.HorizontalAlignment = 'Center' }
     $t1 = New-LkText -Text 'РУС' -Size 11 -Color $pal.Fg; $t1.Margin = New-Thickness 6, 0, 6, 0; $t1.Opacity = 0.8; [void]$tray.Children.Add($t1)
     $t2 = New-LkText -Text 'Wi-Fi · Звук' -Size 11 -Color $pal.Fg; $t2.Margin = New-Thickness 4, 0, 6, 0; $t2.Opacity = 0.8; [void]$tray.Children.Add($t2)
     $clk = New-Stack
     $ct = New-LkText -Text $(if ($s.seconds) { '14:32:07' } else { '14:32' }) -Size 11 -Color $pal.Fg; $ct.HorizontalAlignment = 'Right'; [void]$clk.Children.Add($ct)
-    if (-not ($w10 -and $s.small)) { $cd = New-LkText -Text '30.11.2026' -Size 11 -Color $pal.Fg; $cd.HorizontalAlignment = 'Right'; [void]$clk.Children.Add($cd) }
+    if (-not ($w10 -and $s.small)) { $cd = New-LkText -Text $(if ($vert) { '30.11' } else { '30.11.2026' }) -Size 11 -Color $pal.Fg; $cd.HorizontalAlignment = 'Right'; [void]$clk.Children.Add($cd) }
     $clkB = New-LkBox -Child $clk; $clkB.Padding = New-Thickness 6, 0, 6, 0; $clkB.VerticalAlignment = 'Center'
     [void]$tray.Children.Add((New-LkZone -Child $clkB -Zone 'clock' -R 4))
-    [System.Windows.Controls.DockPanel]::SetDock($tray, 'Right'); [void]$dp.Children.Add($tray)
+    if ($vert) { $t2.Text = 'Wi-Fi'; foreach ($x in @($t1, $t2)) { $x.HorizontalAlignment = 'Center'; $x.Margin = New-Thickness 0, 0, 0, 6 } }
+    [System.Windows.Controls.DockPanel]::SetDock($tray, $(if ($vert) { 'Bottom' } else { 'Right' })); [void]$dp.Children.Add($tray)
     $weather = {
         param($long)
         $sp = New-Stack -Orientation Horizontal
@@ -869,14 +903,15 @@ function New-LookPreview {
         New-LkTbItem -Content $sp -Fg $pal.Fg -H $iH -MinW $iW -R $iR
     }
     if ($s.widgets -and -not $w10 -and $s.align -eq 'center') { $wl = & $weather $true; [System.Windows.Controls.DockPanel]::SetDock($wl, 'Left'); [void]$dp.Children.Add($wl) }
-    $grp = New-Stack -Orientation Horizontal
-    $grp.HorizontalAlignment = if ($s.align -eq 'center' -and -not $w10) { 'Center' } else { 'Left' }
-    $grp.VerticalAlignment = 'Center'
+    $grp = New-Stack -Orientation $(if ($vert) { 'Vertical' } else { 'Horizontal' })
+    $grp.HorizontalAlignment = if ($vert) { 'Center' } elseif ($s.align -eq 'center' -and -not $w10) { 'Center' } else { 'Left' }
+    $grp.VerticalAlignment = if ($vert) { 'Top' } else { 'Center' }
     $startBox = New-LkBox -H $iH -R $iR -Child (New-LkWinLogo -Color $(if ($w10) { $pal.Fg } else { $acc }) -Size $(if ($w10 -and $s.small) { 14 } else { 18 }))
     $startBox.MinWidth = $iW; $startBox.Padding = New-Thickness 6, 0, 6, 0; $startBox.Child.HorizontalAlignment = 'Center'; $startBox.Child.VerticalAlignment = 'Center'
     [void]$grp.Children.Add((New-LkZone -Child $startBox -Zone 'start' -R $iR))
     $mag = { $p = New-Object System.Windows.Shapes.Path; $p.Data = [System.Windows.Media.Geometry]::Parse('M7,2.5 A4.5,4.5 0 1 1 7,11.5 A4.5,4.5 0 1 1 7,2.5 M10.5,10.5 L14,14'); $p.Stroke = Get-Brush $pal.Fg; $p.StrokeThickness = 1.6; $p.Width = 16; $p.Height = 16; $p }
-    if ($s.search -eq 'icon') { [void]$grp.Children.Add((New-LkTbItem -Content (& $mag) -Fg $pal.Fg -H $iH -MinW $iW -R $iR)) }
+    # На боковой панели Windows показывает поиск значком, даже если выбрано поле.
+    if ($s.search -eq 'icon' -or ($vert -and $s.search -eq 'box')) { [void]$grp.Children.Add((New-LkTbItem -Content (& $mag) -Fg $pal.Fg -H $iH -MinW $iW -R $iR)) }
     elseif ($s.search -eq 'box') {
         $sp = New-Stack -Orientation Horizontal
         [void]$sp.Children.Add((& $mag))
@@ -988,7 +1023,7 @@ function Update-LookView {
         $active = $true
         foreach ($k in $p.Set.Keys) {
             if ($ui.Os -eq 10 -and $k -in @('align', 'ctx')) { continue }
-            if ($ui.Os -ne 10 -and $k -eq 'small') { continue }
+            if ($ui.Os -ne 10 -and $k -in @('small', 'pos')) { continue }
             if ($ui.S[$k] -ne $p.Set[$k]) { $active = $false; break }
         }
         $sp = New-Stack
@@ -1040,6 +1075,6 @@ function Use-LookPreset {
     $p = @(Get-LookPresets -Os $ui.Os -Build $ui.Build | Where-Object { $_.Id -eq $Id })
     if (-not $p.Count) { return }
     foreach ($k in $p[0].Set.Keys) { $ui.S[$k] = $p[0].Set[$k] }
-    if ($ui.Os -eq 10) { $ui.S.align = 'left'; $ui.S.ctx = 'classic' } else { $ui.S.small = $false }
+    if ($ui.Os -eq 10) { $ui.S.align = 'left'; $ui.S.ctx = 'classic' } else { $ui.S.small = $false; $ui.S.pos = 'bottom' }
     Update-LookView
 }
