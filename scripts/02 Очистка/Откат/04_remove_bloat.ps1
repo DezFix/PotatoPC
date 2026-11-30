@@ -17,7 +17,8 @@ try {
         "Microsoft.BingWeather","Microsoft.Getstarted","Microsoft.Microsoft3DViewer","Microsoft.MicrosoftOfficeHub",
         "Microsoft.MicrosoftSolitaireCollection","Microsoft.MixedReality.Portal","Microsoft.Office.OneNote","Microsoft.OutlookForWindows",
         "Microsoft.People","Microsoft.SkypeApp","Microsoft.Wallet","Microsoft.WindowsFeedbackHub","Microsoft.WindowsMaps",
-        "Microsoft.WindowsSoundRecorder","Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10"
+        "Microsoft.WindowsSoundRecorder","Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10",
+        "Clipchamp.Clipchamp","Microsoft.BingSearch","Microsoft.Windows.DevHome","MicrosoftCorporationII.MicrosoftFamily","MicrosoftTeams"
     )
     $n = 0; $err = 0
     $packages = @(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $names -contains $_.Name })

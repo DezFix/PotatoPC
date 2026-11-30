@@ -1,9 +1,9 @@
 ﻿# NAME: Удалить встроенные приложения (Bloatware)
-# DESC: Погода, Новости, Карты, Solitaire, Skype, Office Hub и др. Ножницы, Часы и «Связь с телефоном» не трогает. Есть откат
+# DESC: Погода, Новости, Карты, Solitaire, Skype, Office Hub, Clipchamp, Dev Home, «Семья», личный чат Teams и др. Ножницы, Часы и «Связь с телефоном» не трогает. Есть откат
 # TAGS: 2
 # ICON: 🗑️
 # PRESET: potato,office,game
-# CHECK: -not (Get-AppxPackage -Name 'Microsoft.BingNews','Microsoft.MicrosoftSolitaireCollection','Microsoft.GetHelp' -ErrorAction SilentlyContinue)
+# CHECK: -not (Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { @('Microsoft.BingNews','Microsoft.MicrosoftSolitaireCollection','Microsoft.GetHelp') -contains $_.Name })
 # TIMEOUT: 900
 
 #Requires -RunAsAdministrator
@@ -21,7 +21,8 @@ try {
         "Microsoft.People","Microsoft.SkypeApp","Microsoft.Wallet",
         "Microsoft.WindowsFeedbackHub","Microsoft.WindowsMaps",
         "Microsoft.WindowsSoundRecorder",
-        "Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10"
+        "Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10",
+        "Clipchamp.Clipchamp","Microsoft.BingSearch","Microsoft.Windows.DevHome","MicrosoftCorporationII.MicrosoftFamily","MicrosoftTeams"
     )
     $n = 0; $nProv = 0
     $errors = 0

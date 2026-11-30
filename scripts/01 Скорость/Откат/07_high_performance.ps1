@@ -35,6 +35,12 @@ try {
         if ($title -notmatch '(?i)(Высокая производительность|High performance)') { continue }
         if ((Invoke-Powercfg /delete $g).Code -eq 0) { Write-Output ("[*] Удалена копия схемы: " + $title) }
     }
+    # Если твик ставил режим питания вместо плана - возвращаем «Сбалансированный» режим.
+    try {
+        Add-Type -Namespace PotatoPC -Name PowerMode -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint PowerSetActiveOverlayScheme(ref Guid scheme);'
+        $bal = [guid]::Empty
+        [void][PotatoPC.PowerMode]::PowerSetActiveOverlayScheme([ref]$bal)
+    } catch {}
     Write-Output "[OK] Включена схема «Сбалансированная»."
     exit 0
 } catch {

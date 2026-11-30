@@ -12,8 +12,11 @@ function Del-Prop($Path, $Name) {
 
 try {
     $s = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search"
-    foreach ($n in @("AllowCortana","AllowCloudSearch","DisableWebSearch")) { Del-Prop $s $n }
+    foreach ($n in @("AllowCortana","AllowCloudSearch","DisableWebSearch","EnableDynamicContentInWSB")) { Del-Prop $s $n }
     Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" "CortanaConsent"
+    Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" "BingSearchEnabled"
+    Del-Prop "HKCU:\Software\Policies\Microsoft\Windows\Explorer" "DisableSearchBoxSuggestions"
+    Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings" "IsDynamicSearchBoxEnabled"
     Write-Output "[OK] Поиск возвращён к заводскому. Перезайди в систему."
     exit 0
 } catch {
