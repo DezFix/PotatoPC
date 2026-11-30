@@ -205,7 +205,7 @@ function Show-HomeOptimizePlan {
     $plan = Get-HomeOptimizePlan
     $pi = $script:PresetInfo[$plan.Preset]
     $lines = @($plan.Plugins | ForEach-Object { '  • ' + $_.Name + $(if ($_.Risk -ge 2) { '  (осторожно)' } else { '' }) })
-    $msg = "Пресет «" + $pi.Title + "»:`n" + ($lines -join "`n") + "`n`nПлюс очистка мусора: временные файлы, кэш обновлений, отчёты об ошибках, кэши браузеров.`n`nПеред изменениями создаётся точка восстановления. Откатить любой раздел можно на странице «История»."
+    $msg = "Пресет «" + $pi.Title + "»:`n" + ($lines -join "`n") + "`n`nПлюс очистка мусора: временные файлы, кэш обновлений, отчёты об ошибках, кэши браузеров.`n`nПеред изменениями создаётся точка восстановления. Откатить можно на странице «История и откаты» (точкой восстановления) или у каждого твика."
     if ($Ask) { return (Show-Confirm -Message ($msg + "`n`nНачать?") -Title 'Оптимизация') }
     Show-Info -Message $msg -Title 'Что изменится'
     return $true

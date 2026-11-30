@@ -759,16 +759,6 @@ function Initialize-Nav {
         if ($p.Nav -eq 'footer') { $b.MinHeight = 36; $b.FontSize = 13; [void]$foot.Children.Add($b) } else { [void]$nav.Children.Add($b) }
         $script:NavButtons[$p.Id] = @{ Button = $b; Icon = $ic }
     }
-    $rp = New-Object System.Windows.Controls.Button
-    $rp.Style = $script:Window.FindResource('BtnNav'); $rp.MinHeight = 36; $rp.FontSize = 13
-    $sp = New-Stack -Orientation Horizontal
-    [void]$sp.Children.Add((New-Icon -Name 'flag' -Size 17 -Color 'Muted'))
-    $t = New-Object System.Windows.Controls.TextBlock; $t.Text = 'Точка восстановления'; $t.Margin = New-Thickness 12, 0, 0, 0; $t.VerticalAlignment = 'Center'
-    [void]$sp.Children.Add($t)
-    $rp.Content = $sp
-    $rp.ToolTip = 'Создать точку, посмотреть все точки или откатить Windows'
-    $rp.Add_Click({ Show-RestoreMenu -Anchor $this })
-    [void]$foot.Children.Add($rp)
     [void]$foot.Children.Add((New-SupportBanner))
     $script:Window.Add_Loaded({ Request-NavFit })
     $script:Window.Add_StateChanged({ Request-NavFit })
