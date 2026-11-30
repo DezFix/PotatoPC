@@ -5,7 +5,7 @@
 # NAV: footer
 
 $script:HiUi = $null
-$script:HistoryIcons = @{ plugin = 'bolt'; clean = 'broom'; startup = 'power'; app = 'box'; drivers = 'chip'; users = 'users'; protect = 'shield'; service = 'wrench'; maintenance = 'clock'; test = 'gauge'; report = 'report'; restore = 'flag'; optimize = 'play'; network = 'network'; uninstall = 'trash'; firewall = 'ban' }
+$script:HistoryIcons = @{ plugin = 'bolt'; clean = 'broom'; startup = 'power'; app = 'box'; drivers = 'chip'; users = 'users'; protect = 'shield'; service = 'wrench'; maintenance = 'clock'; test = 'gauge'; report = 'report'; restore = 'flag'; optimize = 'play'; network = 'network'; uninstall = 'trash'; firewall = 'ban'; look = 'monitor' }
 
 function Build-Page_history {
     $ui = @{}
@@ -75,6 +75,14 @@ function Show-Page_history {
                 }
                 $right = @($rb) + $right
             }
+        }
+        # Внешний вид: снимок старых значений look-*.json
+        if ($ok -and [string]$x.Kind -eq 'look' -and $x.Ref -and (Test-Path -LiteralPath ([string]$x.Ref) -PathType Leaf)) {
+            $lb = New-Button -Text 'Откатить' -Icon 'undo' -Kind Small -Tag ([string]$x.Ref) -OnClick {
+                if (-not (Show-Confirm -Message 'Вернуть внешний вид, каким он был до этого изменения? Проводник перезапустится.' -Title 'Откат')) { return }
+                Start-BgTask -Name 'Откат внешнего вида' -Vars @{ F = $this.Tag } -Script { Restore-LookSnapshot -File $F } -OnDone { Show-Page_history } | Out-Null
+            }
+            $right = @($lb) + $right
         }
         # Запрет доступа в интернет (страница «Сеть») снимается одной кнопкой, пока правило ещё есть
         if ($ok -and [string]$x.Kind -eq 'firewall' -and $x.Ref -and (Get-NetFirewallRule -Name ([string]$x.Ref) -ErrorAction SilentlyContinue)) {

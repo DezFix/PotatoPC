@@ -727,7 +727,7 @@ function Register-Pages {
         $order = 500; if ([string]$h['ORDER'] -match '^\d+$') { $order = [int]$h['ORDER'] }
         $list += [pscustomobject]@{
             Id = ([string]$h['PAGE']).Trim(); Title = [string]$h['TITLE']; Icon = [string]$h['ICON']
-            Order = $order; Nav = $(if ($h['NAV']) { [string]$h['NAV'] } else { 'main' }); File = $f.FullName
+            Order = $order; Nav = $(if ($h['NAV']) { [string]$h['NAV'] } else { 'main' }); Badge = [string]$h['BADGE']; File = $f.FullName
             Built = $false; View = $null
         }
     }
@@ -744,6 +744,14 @@ function Initialize-Nav {
         $t = New-Object System.Windows.Controls.TextBlock
         $t.Text = $p.Title; $t.Margin = New-Thickness 12, 0, 0, 0; $t.VerticalAlignment = 'Center'
         [void]$sp.Children.Add($t)
+        if ($p.Badge) {
+            # Метка у пункта меню («BETA»): серым по серому, чтобы не спорить с выбранным пунктом.
+            $bd = New-Object System.Windows.Controls.Border
+            $bd.Background = Get-Brush 'Line'; $bd.CornerRadius = New-Object System.Windows.CornerRadius 5
+            $bd.Padding = New-Thickness 5, 1, 5, 1; $bd.Margin = New-Thickness 8, 0, 0, 0; $bd.VerticalAlignment = 'Center'
+            $bd.Child = New-Text -Text $p.Badge -Size 9 -Color 'Muted' -Weight 'Bold'
+            [void]$sp.Children.Add($bd)
+        }
         $b = New-Object System.Windows.Controls.Button
         $b.Style = $script:Window.FindResource('BtnNav')
         $b.Content = $sp; $b.Tag = $p.Id
