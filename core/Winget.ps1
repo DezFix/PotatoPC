@@ -86,7 +86,8 @@ function Get-WingetUpgrades {
         if ($id -notmatch '\.' -or $id -match '\s') { continue }
         $out += @{ Name = $cells[0]; Id = $id; Version = $cells[2]; Available = $cells[3] }
     }
-    return $out
+    # Запятая обязательна: пустой массив без неё превращается в $null, и страница решает, что winget нет.
+    return , $out
 }
 
 function Get-WingetInstalled {
@@ -102,7 +103,7 @@ function Get-WingetInstalled {
         }
     } catch {}
     try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch {}
-    return $out
+    return , $out
 }
 
 function Search-Winget {
@@ -116,7 +117,7 @@ function Search-Winget {
         if ($cells[1] -notmatch '\.' -or $cells[1] -match '\s') { continue }
         $out += @{ Name = $cells[0]; Id = $cells[1]; Version = $cells[2] }
     }
-    return @($out | Select-Object -First 40)
+    return , @($out | Select-Object -First 40)
 }
 
 function Install-WingetPackages {
