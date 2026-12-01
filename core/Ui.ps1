@@ -51,6 +51,7 @@ $script:IconPaths = @{
     history = 'M3,12 A9,9 0 1 0 6,5.3 M3,4 V9 H8 M12,7 V12 L15,14'
     chevR   = 'M9,6 L15,12 L9,18'
     chevD   = 'M6,9 L12,15 L18,9'
+    arrowUp = 'M12,19 V5 M6,11 L12,5 L18,11'
     file    = 'M6,3 H14 L19,8 V21 H6 Z M14,3 V8 H19'
     copy    = 'M8,8 H20 V20 H8 Z M4,16 V4 H16'
     ban     = 'M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M5.6,5.6 L18.4,18.4'
@@ -501,6 +502,30 @@ function New-PageLayout {
     [void]$body.Children.Add($hdr)
     $scroll.Content = $body
     [void]$root.Children.Add($scroll)
+    # Круглая кнопка «наверх»: видна, когда страница прокручена вниз.
+    $top = New-Object System.Windows.Controls.Border
+    $top.Width = 40; $top.Height = 40
+    $top.CornerRadius = New-Object System.Windows.CornerRadius 20
+    $top.Background = Get-Brush 'Card'; $top.BorderBrush = Get-Brush 'Line'; $top.BorderThickness = New-Thickness 1
+    $top.HorizontalAlignment = 'Right'; $top.VerticalAlignment = 'Bottom'
+    $top.Margin = New-Thickness 0, 0, 26, 16
+    $top.Cursor = [System.Windows.Input.Cursors]::Hand
+    $top.ToolTip = 'Наверх'
+    $top.Visibility = 'Collapsed'
+    $top.Child = New-Icon -Name 'arrowUp' -Size 18 -Color 'Accent' -Stroke 2.2
+    $top.Tag = $scroll
+    $scroll.Tag = $top
+    $top.Add_MouseEnter({ $this.BorderBrush = Get-Brush 'Accent' })
+    $top.Add_MouseLeave({ $this.BorderBrush = Get-Brush 'Line' })
+    $top.Add_MouseLeftButtonUp({ try { $this.Tag.ScrollToTop() } catch {} })
+    $scroll.Add_ScrollChanged({
+        $b = $this.Tag
+        if ($b -is [System.Windows.Controls.Border]) {
+            $show = $this.VerticalOffset -gt 400
+            $b.Visibility = if ($show) { 'Visible' } else { 'Collapsed' }
+        }
+    })
+    [void]$root.Children.Add($top)
     if ($null -ne $ActionBar) {
         [System.Windows.Controls.Grid]::SetRow($ActionBar, 1)
         [void]$root.Children.Add($ActionBar)
