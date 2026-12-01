@@ -250,7 +250,9 @@ function Request-Reboot {
     try {
         $exe = Join-Path $env:WINDIR 'System32\shutdown.exe'
         $mode = if ($Shutdown) { '/s' } else { '/r' }
-        Start-Process -FilePath $exe -ArgumentList @($mode, '/t', [string]$DelaySec, '/c', ('"' + $Reason + '"')) -WindowStyle Hidden
+        $act = if ($Shutdown) { 'ВЫКЛЮЧЕН' } else { 'ПЕРЕЗАГРУЖЕН' }
+        $msg = $Reason + '. Компьютер будет ' + $act + ' через ' + $DelaySec + ' сек. Сохраните открытые файлы. Отменить: Win+R -> shutdown /a'
+        Start-Process -FilePath $exe -ArgumentList @($mode, '/t', [string]$DelaySec, '/c', ('"' + $msg + '"')) -WindowStyle Hidden
         Write-Log ($what + ' через ' + $DelaySec + ' с. Отменить: shutdown /a') 'warn'
     } catch { Write-Log ($what + ' не запланировано: ' + $_.Exception.Message) 'err' }
 }
