@@ -68,9 +68,9 @@ try {
             }
             $rp = @(Resolve-CleanPaths -Paths @($item.Paths) -ChildSubdir ([string]$item.ChildSubdir))
             if ($rp.Count -eq 0) { continue }
-            $before = [long](Measure-CleanPaths -Resolved $rp -MinAgeDays ([int]$item.MinAgeDays))
+            $before = [long](Measure-CleanPaths -Resolved $rp -MinAgeDays ([int]$item.MinAgeDays) -Mask ([string]$item.Mask) -Recurse:([bool]$item.Recurse))
             if ($before -le 0) { continue }
-            $errs += [int](Clear-CleanPaths -Resolved $rp -MinAgeDays ([int]$item.MinAgeDays))
+            $errs += [int](Clear-CleanPaths -Resolved $rp -MinAgeDays ([int]$item.MinAgeDays) -Mask ([string]$item.Mask) -Recurse:([bool]$item.Recurse))
             $freed += $before
             $n++
             Write-Output ("[*] {0}: ~{1} МБ" -f $iname, [math]::Round($before / 1MB, 1))

@@ -152,3 +152,66 @@ Describe 'Файлы пользователей на другом диске' {
         $txt | Should -Not -Match '\$script:'
     }
 }
+
+Describe 'Очистка' {
+    BeforeAll {
+        . (Join-Path $Root 'cleaner\CleanGuard.ps1')
+        $script:Rules = Get-Content -LiteralPath (Join-Path $Root 'cleaner\rules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    It 'rules.json: у каждого пункта имя, описание и что чистить' {
+        $bad = foreach ($g in $Rules.Groups) { foreach ($i in $g.Items) {
+            if (-not $i.Name -or -not $i.Desc) { [string]$g.Name + '/' + [string]$i.Name }
+            elseif (-not $i.Action -and -not $i.Special -and @($i.Paths).Count -eq 0) { $i.Name }
+        } }
+        $bad | Should -BeNullOrEmpty
+    }
+    It 'rules.json: имена уникальны, переменные в путях известные, маска не пустая' {
+        $ids = foreach ($g in $Rules.Groups) { foreach ($i in $g.Items) { [string]$g.Name + '/' + [string]$i.Name } }
+        @($ids | Group-Object | Where-Object Count -gt 1) | Should -BeNullOrEmpty
+        $bad = foreach ($g in $Rules.Groups) { foreach ($i in $g.Items) { foreach ($p in @($i.Paths)) {
+            if (-not $p) { continue }
+            $sp = Split-CleanSpec $p
+            if ((Expand-CleanEnv $sp.Path) -match '\$\{') { $p }
+            if ($sp.Tail -and -not $sp.Mask) { $p }
+            if ($sp.Path -notmatch '^\$\{') { $p }
+        } } }
+        $bad | Should -BeNullOrEmpty
+    }
+    It 'маска: только подходящие файлы, без RECURSE - только верхний уровень, папки остаются' {
+        $d = Join-Path $TestDrive 'app'
+        New-Item -ItemType Directory -Path (Join-Path $d 'logs\old') -Force | Out-Null
+        foreach ($f in @('a.log', 'keep.json', 'logs\b.log', 'logs\old\c.log', 'logs\keep.db')) { [System.IO.File]::WriteAllText((Join-Path $d $f), 'xxxx') }
+        $res = @(Resolve-CleanPaths -Paths @(($d + '|*.log')))
+        $res.Count | Should -Be 1
+        Measure-CleanPaths -Resolved $res | Should -Be 4
+        Clear-CleanPaths -Resolved $res | Should -Be 0
+        Test-Path (Join-Path $d 'a.log') | Should -BeFalse
+        Test-Path (Join-Path $d 'keep.json') | Should -BeTrue
+        Test-Path (Join-Path $d 'logs\b.log') | Should -BeTrue
+
+        $res = @(Resolve-CleanPaths -Paths @(($d + '|*.log;*.db|RECURSE')))
+        Measure-CleanPaths -Resolved $res | Should -Be 12
+        Clear-CleanPaths -Resolved $res | Should -Be 0
+        Test-Path (Join-Path $d 'logs\old\c.log') | Should -BeFalse
+        Test-Path (Join-Path $d 'logs\keep.db') | Should -BeFalse
+        Test-Path (Join-Path $d 'logs\old') | Should -BeTrue
+        Test-Path (Join-Path $d 'keep.json') | Should -BeTrue
+    }
+    It 'маска правила (поле Mask) и шаблон * в пути' {
+        foreach ($n in @('x1', 'x2')) {
+            New-Item -ItemType Directory -Path (Join-Path $TestDrive "m\$n\Logs") -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $TestDrive "m\$n\Logs\a.txt"), 'xx')
+            [System.IO.File]::WriteAllText((Join-Path $TestDrive "m\$n\Logs\a.log"), 'xx')
+        }
+        $res = @(Resolve-CleanPaths -Paths @((Join-Path $TestDrive 'm\*\Logs')))
+        $res.Count | Should -Be 2
+        Measure-CleanPaths -Resolved $res -Mask '*.log' | Should -Be 4
+        Clear-CleanPaths -Resolved $res -Mask '*.log' | Should -Be 0
+        @(Get-ChildItem -Path (Join-Path $TestDrive 'm') -Recurse -File).Name | Should -Be @('a.txt', 'a.txt')
+    }
+    It 'маска не обходит защиту: Документы пользователя не трогаются' {
+        $docs = Join-Path $env:USERPROFILE 'Documents'
+        Test-CleanProtectedPath -Path (Join-Path $docs 'x.log') | Should -BeTrue
+        Measure-CleanPaths -Resolved @(($docs + '|*.log')) | Should -Be 0
+    }
+}

@@ -256,18 +256,34 @@ function Expand-CleanEnv {
     })
 }
 
+function Split-CleanSpec {
+    # "путь|маска|RECURSE" -> @{ Path; Mask; Recurse; Tail }. Формат как в
+    # winapp2 (FileKey): маска и флаг необязательны. Символ | в путях Windows
+    # запрещён, поэтому спутать его с частью пути нельзя.
+    param([string]$Spec)
+    $parts = ([string]$Spec) -split '\|'
+    $r = @{ Path = $parts[0]; Mask = ''; Recurse = $false; Tail = '' }
+    if ($parts.Count -gt 1) { $r.Mask = $parts[1].Trim() }
+    if ($parts.Count -gt 2) { $r.Recurse = ($parts[2].Trim() -ieq 'RECURSE') }
+    if ($parts.Count -gt 1) { $r.Tail = '|' + (($parts | Select-Object -Skip 1) -join '|') }
+    return $r
+}
+
 function Resolve-CleanPaths {
     # Шаблоны правил (* поддерживаются) -> существующие пути.
     # ChildSubdir: для версионных папок (JetBrains/<версия>/caches): base/*/ChildSubdir.
+    # Хвост "|маска|RECURSE" у шаблона переносится на каждый найденный путь.
     param([string[]]$Paths, [string]$ChildSubdir = '')
     $out = @()
-    foreach ($p in @($Paths)) {
-        $e = Expand-CleanEnv $p
+    foreach ($spec in @($Paths)) {
+        $sp = Split-CleanSpec $spec
+        $tail = $sp.Tail
+        $e = Expand-CleanEnv $sp.Path
         if ([string]::IsNullOrWhiteSpace($e) -or $e -match '\$\{') { continue }
         try {
             if ([string]::IsNullOrWhiteSpace($ChildSubdir)) {
-                if (Test-Path -LiteralPath $e) { $out += $e; continue }
-                foreach ($f in @(Get-ChildItem -Path $e -Force -ErrorAction SilentlyContinue)) { $out += $f.FullName }
+                if (Test-Path -LiteralPath $e) { $out += ($e + $tail); continue }
+                foreach ($f in @(Get-ChildItem -Path $e -Force -ErrorAction SilentlyContinue)) { $out += ($f.FullName + $tail) }
             } else {
                 $bases = @()
                 if (Test-Path -LiteralPath $e) { $bases += $e }
@@ -275,7 +291,7 @@ function Resolve-CleanPaths {
                 foreach ($b in $bases) {
                     foreach ($d in @(Get-ChildItem -LiteralPath $b -Directory -Force -ErrorAction SilentlyContinue)) {
                         $cand = Join-Path $d.FullName $ChildSubdir
-                        if (Test-Path -LiteralPath $cand) { $out += $cand }
+                        if (Test-Path -LiteralPath $cand) { $out += ($cand + $tail) }
                     }
                 }
             }
@@ -284,9 +300,28 @@ function Resolve-CleanPaths {
     return @($out)
 }
 
+function Get-CleanMaskList {
+    # Маска правила "*.log;*.tmp" -> массив шаблонов. Пусто - маски нет.
+    param([string]$Mask)
+    if ([string]::IsNullOrWhiteSpace($Mask)) { return @() }
+    return @($Mask -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne '*' -and $_ -ne '*.*' })
+}
+
+function Test-CleanMaskMatch {
+    # Имя файла подходит под маску? Без маски подходит всё.
+    param([string]$Name, [string[]]$Masks)
+    if (@($Masks).Count -eq 0) { return $true }
+    foreach ($m in @($Masks)) {
+        if ([System.Management.Automation.WildcardPattern]::new($m, [System.Management.Automation.WildcardOptions]::IgnoreCase).IsMatch($Name)) { return $true }
+    }
+    return $false
+}
+
 function Get-CleanTreeSize {
     # Сумма байт в дереве. Свой обход: без junction'ов, без захода в наши папки.
-    param([string]$Path, $Cutoff)
+    # Masks: считаем только подходящие файлы; без Recurse - только верхний уровень.
+    param([string]$Path, $Cutoff, [string[]]$Masks = @(), [switch]$Recurse)
+    $useMask = @($Masks).Count -gt 0
     $total = 0L
     $stack = New-Object System.Collections.Stack
     $stack.Push($Path)
@@ -294,11 +329,13 @@ function Get-CleanTreeSize {
         $cur = [string]$stack.Pop()
         foreach ($e in (Get-CleanEntry -Path $cur)) {
             if ($e -is [System.IO.DirectoryInfo]) {
+                if ($useMask -and -not $Recurse) { continue }
                 if (Test-CleanReparseItem -Item $e) { continue }
                 if (Test-CleanProtectedPath -Path $e.FullName) { continue }
                 $stack.Push($e.FullName)
             } else {
                 if (Test-CleanReparseItem -Item $e) { continue }
+                if (-not (Test-CleanMaskMatch -Name $e.Name -Masks $Masks)) { continue }
                 if (Test-CleanProtectedPath -Path $e.FullName) { continue }
                 if ($Cutoff -and $e.LastWriteTime -ge $Cutoff) { continue }
                 try { $total += [long]$e.Length } catch {}
@@ -310,11 +347,17 @@ function Get-CleanTreeSize {
 
 function Measure-CleanPaths {
     # Суммарный размер мусора в байтах. MinAgeDays>0 - только файлы старше N дней.
-    param([string[]]$Resolved, [int]$MinAgeDays = 0)
+    # Mask ("*.log;*.tmp"): только подходящие файлы, Recurse - и в подпапках.
+    param([string[]]$Resolved, [int]$MinAgeDays = 0, [string]$Mask = '', [switch]$Recurse)
     $cutoff = $null
     if ($MinAgeDays -gt 0) { $cutoff = (Get-Date).AddDays(-$MinAgeDays) }
+    $masks = @(Get-CleanMaskList $Mask)
     $sum = 0L
-    foreach ($r in @($Resolved)) {
+    foreach ($spec in @($Resolved)) {
+        $sp = Split-CleanSpec $spec
+        $r = [string]$sp.Path
+        $m = $masks; $rec = [bool]$Recurse
+        if ($sp.Tail) { $m = @(Get-CleanMaskList $sp.Mask); $rec = [bool]$sp.Recurse }
         if (Test-CleanProtectedPath -Path $r) {
             $script:CleanGuardSkipped += [string]$r
             continue
@@ -323,6 +366,7 @@ function Measure-CleanPaths {
             $item = Get-Item -LiteralPath $r -Force -ErrorAction Stop
         } catch { continue }
         if (-not $item.PSIsContainer) {
+            if (-not (Test-CleanMaskMatch -Name $item.Name -Masks $m)) { continue }
             if ($null -eq $cutoff -or $item.LastWriteTime -lt $cutoff) { $sum += [long]$item.Length }
             continue
         }
@@ -330,7 +374,7 @@ function Measure-CleanPaths {
             $script:CleanGuardSkipped += ([string]$r + ' (ссылка)')
             continue
         }
-        $sum += [long](Get-CleanTreeSize -Path $r -Cutoff $cutoff)
+        $sum += [long](Get-CleanTreeSize -Path $r -Cutoff $cutoff -Masks $m -Recurse:$rec)
     }
     return $sum
 }
@@ -390,12 +434,16 @@ function Remove-CleanTreeContent {
     # Удаляет СОДЕРЖИМОЕ каталога. Корень остаётся на месте, если не пуст.
     # junction/symlink не трогаем вообще: за ним может лежать что угодно, а
     # «почистить мусор» — не повод решать за пользователя, что удалять.
-    param([string]$Path, $Cutoff, [switch]$IsRoot)
+    # С маской удаляются только подходящие файлы, а папки не удаляются вовсе:
+    # пустая папка logs\ может быть нужна программе, удалять её незачем.
+    param([string]$Path, $Cutoff, [switch]$IsRoot, [string[]]$Masks = @(), [switch]$Recurse)
+    $useMask = @($Masks).Count -gt 0
     $err = 0
     $entries = Get-CleanEntry -Path $Path
     $dirs = @()
     foreach ($e in $entries) {
         $full = [string]$e.FullName
+        if ($useMask -and -not $Recurse -and $e -is [System.IO.DirectoryInfo]) { continue }
         if (Test-CleanReparseItem -Item $e) {
             $script:CleanGuardSkipped += ($full + ' (ссылка)')
             continue
@@ -405,12 +453,13 @@ function Remove-CleanTreeContent {
             $dirs += $full
             continue
         }
+        if (-not (Test-CleanMaskMatch -Name $e.Name -Masks $Masks)) { continue }
         if (Test-CleanProtectedPath -Path $full) { $script:CleanGuardSkipped += $full; continue }
         if ($Cutoff -and $e.LastWriteTime -ge $Cutoff) { continue }
         try { Remove-CleanFileSafe -Path $full } catch { $err++ }
     }
-    foreach ($d in $dirs) { $err += Remove-CleanTreeContent -Path $d -Cutoff $Cutoff }
-    if ($IsRoot) { return $err }
+    foreach ($d in $dirs) { $err += Remove-CleanTreeContent -Path $d -Cutoff $Cutoff -Masks $Masks -Recurse:$Recurse }
+    if ($IsRoot -or $useMask) { return $err }
     try {
         if ((Get-CleanEntry -Path $Path).Count -eq 0) { [System.IO.Directory]::Delete($Path, $false) }
     } catch {}
@@ -420,17 +469,23 @@ function Remove-CleanTreeContent {
 function Clear-CleanPaths {
     # Удаляет содержимое папок и файлы. Возвращает число ошибок.
     # MinAgeDays>0: свежие файлы не трогаем, пустые папки подчищаем.
-    param([string[]]$Resolved, [int]$MinAgeDays = 0)
+    param([string[]]$Resolved, [int]$MinAgeDays = 0, [string]$Mask = '', [switch]$Recurse)
     $cutoff = $null
     if ($MinAgeDays -gt 0) { $cutoff = (Get-Date).AddDays(-$MinAgeDays) }
+    $masks = @(Get-CleanMaskList $Mask)
     $err = 0
-    foreach ($r in @($Resolved)) {
+    foreach ($spec in @($Resolved)) {
+        $sp = Split-CleanSpec $spec
+        $r = [string]$sp.Path
+        $m = $masks; $rec = [bool]$Recurse
+        if ($sp.Tail) { $m = @(Get-CleanMaskList $sp.Mask); $rec = [bool]$sp.Recurse }
         if (Test-CleanProtectedPath -Path $r) {
             $script:CleanGuardSkipped += [string]$r
             continue
         }
         try { $item = Get-Item -LiteralPath $r -Force -ErrorAction Stop } catch { continue }
         if (-not $item.PSIsContainer) {
+            if (-not (Test-CleanMaskMatch -Name $item.Name -Masks $m)) { continue }
             if ($cutoff -and $item.LastWriteTime -ge $cutoff) { continue }
             try { Remove-CleanFileSafe -Path $r } catch { $err++ }
             continue
@@ -439,7 +494,7 @@ function Clear-CleanPaths {
             $script:CleanGuardSkipped += ([string]$r + ' (ссылка)')
             continue
         }
-        $err += Remove-CleanTreeContent -Path $r -Cutoff $cutoff -IsRoot
+        $err += Remove-CleanTreeContent -Path $r -Cutoff $cutoff -IsRoot -Masks $m -Recurse:$rec
     }
     return $err
 }

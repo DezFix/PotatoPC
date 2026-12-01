@@ -20,6 +20,7 @@ function Get-CleanCatalog {
                     Id = $id; Group = [string]$g.Name; GroupIndex = $gi; Name = [string]$i.Name; Desc = [string]$i.Desc
                     Paths = @($i.Paths); Action = [string]$i.Action; Special = [string]$i.Special
                     Confirm = [bool]$i.Confirm; MinAgeDays = [int]$i.MinAgeDays; ChildSubdir = [string]$i.ChildSubdir
+                    Mask = [string]$i.Mask; Recurse = [bool]$i.Recurse
                     Safe = $safe; Bytes = [long]-1
                 }
             }
@@ -51,7 +52,7 @@ function Measure-CleanItems {
             if ($it.Action) { $it.Bytes = -1; continue }
             if ($it.Special -eq 'recyclebin') { $it.Bytes = Measure-RecycleBin; continue }
             $res = @(Resolve-CleanPaths -Paths $it.Paths -ChildSubdir $it.ChildSubdir)
-            $it.Bytes = if ($res.Count -gt 0) { [long](Measure-CleanPaths -Resolved $res -MinAgeDays $it.MinAgeDays) } else { 0L }
+            $it.Bytes = if ($res.Count -gt 0) { [long](Measure-CleanPaths -Resolved $res -MinAgeDays $it.MinAgeDays -Mask $it.Mask -Recurse:([bool]$it.Recurse)) } else { 0L }
         } catch { $it.Bytes = 0 }
     }
     return $list
@@ -83,7 +84,7 @@ function Invoke-CleanItems {
             $before = (Get-CleanRemovedReport).Bytes
             $res = @(Resolve-CleanPaths -Paths $it.Paths -ChildSubdir $it.ChildSubdir)
             if ($res.Count -eq 0) { continue }
-            $errors += [int](Clear-CleanPaths -Resolved $res -MinAgeDays $it.MinAgeDays)
+            $errors += [int](Clear-CleanPaths -Resolved $res -MinAgeDays $it.MinAgeDays -Mask $it.Mask -Recurse:([bool]$it.Recurse))
             $got = (Get-CleanRemovedReport).Bytes - $before
             if ($got -gt 0) { Write-Log ('   ' + $it.Name + ': ' + (Format-Size $got)) }
         } catch { $errors++; Write-Log ('   ' + $it.Name + ': ' + $_.Exception.Message) 'warn' }

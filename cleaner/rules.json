@@ -128,6 +128,19 @@
           ]
         },
         {
+          "Name": "Яндекс Браузер — кэш",
+          "Desc": "Картинки, код, шейдеры. Пароли, вкладки и история целы.",
+          "Paths": [
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Default/Cache/Cache_Data",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Default/Code Cache",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Default/GPUCache",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Default/Service Worker/CacheStorage",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Profile */Cache/Cache_Data",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/GrShaderCache",
+            "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/ShaderCache"
+          ]
+        },
+        {
           "Name": "Edge — кэш",
           "Desc": "Картинки, код, шейдеры. Пароли целы.",
           "Paths": [
@@ -330,15 +343,20 @@
             "${APPDATA}/discord/Cache",
             "${APPDATA}/discord/Code Cache",
             "${APPDATA}/discord/GPUCache",
-            "${APPDATA}/discord/logs"
+            "${APPDATA}/discord/logs",
+            "${APPDATA}/discord/Crashpad/reports"
           ]
         },
         {
-          "Name": "Telegram — кэш",
-          "Desc": "Только кэш картинок. Чаты целы.",
+          "Name": "Telegram — кэш и логи",
+          "Desc": "Кэш картинок и видео, логи, остатки обновлений. Чаты и вход целы.",
           "Paths": [
             "${APPDATA}/Telegram Desktop/tdata/user_data/cache",
-            "${APPDATA}/Telegram Desktop/tdata/user_data/*/cache"
+            "${APPDATA}/Telegram Desktop/tdata/user_data/*/cache",
+            "${APPDATA}/Telegram Desktop/tdata/user_data/media_cache",
+            "${APPDATA}/Telegram Desktop|log*.txt",
+            "${APPDATA}/Telegram Desktop/tdata/dumps|*.dmp",
+            "${APPDATA}/Telegram Desktop/tupdates/temp"
           ]
         },
         {
@@ -439,6 +457,147 @@
           ]
         },
         {
+          "Name": "WhatsApp — кэш",
+          "Desc": "Кэш картинок и кода, логи, отчёты о сбоях. Чаты целы.",
+          "Paths": [
+            "${APPDATA}/WhatsApp/*Cache",
+            "${APPDATA}/WhatsApp/Crashpad/Reports",
+            "${APPDATA}/WhatsApp/Logs",
+            "${LOCALAPPDATA}/WhatsApp|*.log",
+            "${LOCALAPPDATA}/WhatsApp/packages/SquirrelTemp"
+          ]
+        },
+        {
+          "Name": "Adobe — медиакэш и логи",
+          "Desc": "Медиакэш Premiere/After Effects, логи, отчёты о сбоях. Проекты целы, но Premiere заново проиндексирует видео при открытии.",
+          "Confirm": true,
+          "Paths": [
+            "${APPDATA}/Adobe/Common/Media Cache Files",
+            "${APPDATA}/Adobe/Common/Media Cache",
+            "${APPDATA}/Adobe/Common/Peak Files",
+            "${APPDATA}/Adobe/CRLogs",
+            "${APPDATA}/Adobe|*.log|RECURSE",
+            "${LOCALAPPDATA}/Adobe|*.log|RECURSE",
+            "${LOCALAPPDATA}/Adobe/AcroCef/DC/Acrobat/Cache"
+          ]
+        },
+        {
+          "Name": "Microsoft Office — кэш",
+          "Desc": "Веб-кэш и телеметрия Office. Документы и неотправленные файлы OneDrive не трогаем.",
+          "Paths": [
+            "${LOCALAPPDATA}/Microsoft/Office/16.0/WebServiceCache",
+            "${LOCALAPPDATA}/Microsoft/Office/OTele",
+            "${LOCALAPPDATA}/Microsoft/Office/*/BackstageInAppNavCache",
+            "${LOCALAPPDATA}/Microsoft/Office/DLP/mip/Logs"
+          ]
+        },
+        {
+          "Name": "OneDrive — логи",
+          "Desc": "Журналы синхронизации. Файлы целы.",
+          "Paths": [
+            "${LOCALAPPDATA}/Microsoft/OneDrive/logs",
+            "${LOCALAPPDATA}/Microsoft/OneDrive/setup/logs"
+          ]
+        },
+        {
+          "Name": "LibreOffice — временные",
+          "Desc": "Temp и отчёты о сбоях. Резервные копии документов не трогаем.",
+          "Paths": [
+            "${APPDATA}/LibreOffice/*/user/temp",
+            "${APPDATA}/LibreOffice/*/crash"
+          ]
+        },
+        {
+          "Name": "qBittorrent — логи",
+          "Desc": "Журналы. Раздачи и настройки целы.",
+          "Paths": [
+            "${LOCALAPPDATA}/qBittorrent/logs"
+          ]
+        },
+        {
+          "Name": "uTorrent — логи и дампы",
+          "Desc": "Логи, дампы сбоев, скачанные обновления. Раздачи целы.",
+          "Paths": [
+            "${APPDATA}/uTorrent|*.dmp;*.log",
+            "${APPDATA}/uTorrent/updates|*.exe"
+          ]
+        },
+        {
+          "Name": "VLC — обложки",
+          "Desc": "Скачанные обложки альбомов. Скачаются заново.",
+          "Paths": [
+            "${APPDATA}/vlc/art"
+          ]
+        },
+        {
+          "Name": "TeamViewer — логи",
+          "Desc": "Журналы и дампы сбоев.",
+          "Paths": [
+            "${APPDATA}/TeamViewer|*.log;*.mdmp",
+            "${PROGRAMFILES}/TeamViewer|*.log",
+            "${PROGRAMFILES_X86}/TeamViewer|*.log"
+          ]
+        },
+        {
+          "Name": "AnyDesk — логи",
+          "Desc": "Трассировка подключений.",
+          "Paths": [
+            "${APPDATA}/AnyDesk|ad.trace;connection_trace.txt",
+            "${PROGRAMDATA}/AnyDesk|ad_svc.trace"
+          ]
+        },
+        {
+          "Name": "DaVinci Resolve — логи",
+          "Desc": "Журналы поддержки. Проекты целы.",
+          "Paths": [
+            "${APPDATA}/Blackmagic Design/DaVinci Resolve/Support/logs",
+            "${PROGRAMDATA}/Blackmagic Design/DaVinci Resolve/Support/logs"
+          ]
+        },
+        {
+          "Name": "GIMP и Krita — временные",
+          "Desc": "Temp, отчёты о сбоях, кэш. Рисунки целы.",
+          "Paths": [
+            "${LOCALAPPDATA}/GIMP/*/tmp",
+            "${LOCALAPPDATA}/GIMP/*/CrashLog",
+            "${LOCALAPPDATA}/krita/cache",
+            "${LOCALAPPDATA}|krita*.log"
+          ]
+        },
+        {
+          "Name": "Audacity — отчёты о сбоях",
+          "Desc": "Краш-репорты и последний лог.",
+          "Paths": [
+            "${LOCALAPPDATA}/Audacity/CrashReports",
+            "${APPDATA}/Audacity|lastlog.txt"
+          ]
+        },
+        {
+          "Name": "GitHub Desktop — кэш",
+          "Desc": "Кэш интерфейса, логи, остатки обновлений. Репозитории целы.",
+          "Paths": [
+            "${APPDATA}/GitHub Desktop/*Cache",
+            "${APPDATA}/GitHub Desktop/logs",
+            "${LOCALAPPDATA}/GitHubDesktop/packages/SquirrelTemp"
+          ]
+        },
+        {
+          "Name": "Postman — кэш",
+          "Desc": "Кэш интерфейса и логи. Коллекции целы.",
+          "Paths": [
+            "${APPDATA}/Postman/*Cache",
+            "${APPDATA}/Postman/logs|*.log"
+          ]
+        },
+        {
+          "Name": "Notepad++ — логи",
+          "Desc": "Логи и остатки установки плагинов. Несохранённые вкладки целы.",
+          "Paths": [
+            "${APPDATA}/Notepad++|*.log",
+            "${APPDATA}/Notepad++/plugins/config/plugin_install_temp"
+          ]
+        },
+        {
           "Name": "npm — кэш",
           "Desc": "Кэш пакетов разработчика. Без интернета не восстановить.",
           "Confirm": true,
@@ -461,6 +620,73 @@
           "Confirm": true,
           "Paths": [
             "${USERPROFILE}/.nuget/packages"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Драйверы и периферия",
+      "Icon": "devices/display",
+      "Items": [
+        {
+          "Name": "NVIDIA App — кэш и логи",
+          "Desc": "Кэш встроенного браузера и логи NVIDIA App и оверлея. Настройки целы.",
+          "Paths": [
+            "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA App|*.log*",
+            "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA App/CefCache/Default/*cache*",
+            "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA Overlay|*.log*",
+            "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA Overlay/CefCache/Default/*cache*"
+          ]
+        },
+        {
+          "Name": "NVIDIA — скачанные установщики",
+          "Desc": "Драйверы, скачанные GeForce Experience/NVIDIA App. Уже установлены, скачаются при обновлении.",
+          "NeedsAdmin": true,
+          "Paths": [
+            "${PROGRAMDATA}/NVIDIA Corporation/Downloader",
+            "${PROGRAMDATA}/NVIDIA Corporation/NVIDIA App|*.log*|RECURSE"
+          ]
+        },
+        {
+          "Name": "MSI Afterburner — лог мониторинга",
+          "Desc": "HardwareMonitoring.hml: растёт без ограничений, если включена запись.",
+          "Paths": [
+            "${PROGRAMFILES_X86}/MSI Afterburner|HardwareMonitoring.hml"
+          ]
+        },
+        {
+          "Name": "Logitech G HUB — кэш",
+          "Desc": "Кэш интерфейса, отчёты о сбоях, логи плагинов. Профили устройств целы.",
+          "Paths": [
+            "${APPDATA}/G HUB/*Cache",
+            "${APPDATA}/G HUB/Crashpad",
+            "${LOCALAPPDATA}/Logi/LogiPluginService|*.log;*.txt|RECURSE"
+          ]
+        },
+        {
+          "Name": "Razer Synapse — логи",
+          "Desc": "Логи и скачанные обновления. Профили целы.",
+          "NeedsAdmin": true,
+          "Paths": [
+            "${LOCALAPPDATA}/Razer/*/Log*",
+            "${PROGRAMDATA}/Razer/*/Log*",
+            "${PROGRAMDATA}/Razer/*/ProductUpdates/Downloads"
+          ]
+        },
+        {
+          "Name": "Corsair iCUE — логи",
+          "Desc": "Журналы службы и приложения.",
+          "Paths": [
+            "${LOCALAPPDATA}/Corsair/CUE/logs|*.log",
+            "${PROGRAMDATA}/Corsair/CUE/Service logs|*.log"
+          ]
+        },
+        {
+          "Name": "SteelSeries GG — кэш и логи",
+          "Desc": "Кэш интерфейса и логи движка. Настройки целы.",
+          "Paths": [
+            "${APPDATA}/SteelSeries-Engine-*-Client/*Cache",
+            "${PROGRAMDATA}/SteelSeries/SteelSeries Engine*/Logs"
           ]
         }
       ]
