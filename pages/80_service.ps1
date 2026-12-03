@@ -6,17 +6,55 @@
 $script:SvUi = $null
 
 function Get-RepairTools {
+    # Reboot - после починки нужна перезагрузка, Long - идёт долго.
     return @(
-        @{ Id = 'sfcdism'; Title = 'Проверить и починить системные файлы'; Desc = 'DISM восстанавливает хранилище компонентов, затем SFC чинит файлы Windows. 15-40 минут'; Icon = 'shield' }
+        @{ Id = 'sound'; Title = 'Починить звук'; Desc = 'Запускает службы звука, включает отключённое устройство, перезапускает драйвер с ошибкой, снимает «без звука» и нулевую громкость'; Icon = 'sound' }
+        @{ Id = 'sfcdism'; Title = 'Проверить и починить системные файлы'; Desc = 'DISM восстанавливает хранилище компонентов, затем SFC чинит файлы Windows'; Icon = 'shield'; Long = $true }
         @{ Id = 'chkdsk'; Title = 'Проверить диск ' + $env:SystemDrive; Desc = 'Поиск ошибок файловой системы без перезагрузки (chkdsk /scan)'; Icon = 'disk' }
-        @{ Id = 'chkdskboot'; Title = 'Исправить диск при перезагрузке'; Desc = 'Если проверка нашла ошибки: исправление выполнится при следующем включении'; Icon = 'power' }
-        @{ Id = 'net'; Title = 'Сбросить настройки сети'; Desc = 'Winsock, TCP/IP и кэш DNS - когда интернет «есть, но не работает». Нужна перезагрузка'; Icon = 'network' }
+        @{ Id = 'chkdskboot'; Title = 'Исправить диск при перезагрузке'; Desc = 'Если проверка нашла ошибки: исправление выполнится при следующем включении'; Icon = 'power'; Reboot = $true }
+        @{ Id = 'net'; Title = 'Сбросить настройки сети'; Desc = 'Winsock, TCP/IP и кэш DNS - когда интернет «есть, но не работает»'; Icon = 'network'; Reboot = $true }
         @{ Id = 'wu'; Title = 'Починить Центр обновления'; Desc = 'Останавливает службы обновления и пересоздаёт их кэш (SoftwareDistribution, catroot2)'; Icon = 'refresh' }
         @{ Id = 'icons'; Title = 'Пересоздать кэш значков'; Desc = 'Когда у ярлыков пустые или чужие значки. Проводник перезапустится'; Icon = 'folder' }
         @{ Id = 'store'; Title = 'Сбросить кэш Microsoft Store'; Desc = 'Когда Магазин не открывается или не скачивает'; Icon = 'box' }
         @{ Id = 'time'; Title = 'Синхронизировать часы'; Desc = 'Когда время уплывает или сайты пишут «сертификат недействителен»: перезапускает службу времени и сверяет часы с сервером'; Icon = 'clock' }
         @{ Id = 'print'; Title = 'Очистить зависшую очередь печати'; Desc = 'Когда документ застрял и принтер ничего не печатает: перезапускает диспетчер печати и удаляет зависшие задания'; Icon = 'file' }
+        @{ Id = 'devices'; Title = 'Перезапустить устройства с ошибками'; Desc = 'Всё, что в Диспетчере устройств с жёлтым знаком: выключает и включает заново'; Icon = 'chip' }
     )
+}
+
+function Initialize-PotatoAudio {
+    if ('PotatoAudio' -as [type]) { return $true }
+    try { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $AssetsFolder 'PotatoAudio.cs'), [System.Text.Encoding]::UTF8)) -ErrorAction Stop; return $true }
+    catch { Write-Log ('Не удалось подключить управление громкостью: ' + $_.Exception.Message) 'warn'; return $false }
+}
+
+function Get-ProblemDevices {
+    # Устройства с ошибкой в Диспетчере устройств. Отключённые пользователем (код 22) не считаем,
+    # контроллеры дисков и системные устройства не трогаем - их перезапуск может уронить систему.
+    param([string[]]$Classes = @())
+    $skip = @('DiskDrive', 'SCSIAdapter', 'HDC', 'System', 'Processor', 'Computer', 'Volume', 'VolumeSnapshot', 'SoftwareDevice')
+    $out = @()
+    try {
+        foreach ($d in @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction Stop)) {
+            $code = [int]$d.ConfigManagerErrorCode
+            if ($code -eq 22 -or $code -eq 45) { continue }
+            if ($Classes.Count -and $Classes -notcontains [string]$d.PNPClass) { continue }
+            if (-not $Classes.Count -and $skip -contains [string]$d.PNPClass) { continue }
+            $out += [pscustomobject]@{ Id = [string]$d.PNPDeviceID; Name = [string]$d.Name; Class = [string]$d.PNPClass; Code = $code }
+        }
+    } catch {}
+    return , $out
+}
+
+function Restart-PnpDeviceSafe {
+    param([string]$InstanceId, [string]$Name)
+    try {
+        Disable-PnpDevice -InstanceId $InstanceId -Confirm:$false -ErrorAction Stop
+        Start-Sleep -Milliseconds 800
+        Enable-PnpDevice -InstanceId $InstanceId -Confirm:$false -ErrorAction Stop
+        Write-Log ('Перезапущено: ' + $Name)
+        return $true
+    } catch { Write-Log ('Не удалось перезапустить «' + $Name + '»: ' + $_.Exception.Message) 'warn'; return $false }
 }
 
 function Invoke-RepairTool {
@@ -100,9 +138,206 @@ function Invoke-RepairTool {
                 Write-Log ('Очередь печати очищена (заданий удалено: ' + $n + '), диспетчер печати перезапущен') 'ok'
             } catch { Write-Log ('Диспетчер печати: ' + $_.Exception.Message) 'warn'; $ok = $false }
         }
+        'sound' {
+            # 1. Службы: сначала AudioEndpointBuilder, от неё зависит Windows Audio.
+            foreach ($n in @('AudioEndpointBuilder', 'Audiosrv')) {
+                try {
+                    $svc = Get-Service -Name $n -ErrorAction Stop
+                    if ($svc.StartType -eq 'Disabled' -or $svc.StartType -eq 'Manual') { Set-Service -Name $n -StartupType Automatic -ErrorAction Stop; Write-Log ('Служба ' + $svc.DisplayName + ': тип запуска - автоматически') }
+                    if ($svc.Status -ne 'Running') { Start-Service -Name $n -ErrorAction Stop; Write-Log ('Служба ' + $svc.DisplayName + ' запущена') 'ok' }
+                } catch { Write-Log ('Служба ' + $n + ': ' + $_.Exception.Message) 'warn'; $ok = $false }
+            }
+            # 2. Устройства с ошибкой перезапускаем. Отключённые включаем, только если звука нет совсем:
+            #    HDMI-звук монитора часто отключают нарочно.
+            Start-Sleep -Seconds 1
+            $noOut = $true
+            if (Initialize-PotatoAudio) { try { $noOut = -not [PotatoAudio]::HasDefault() } catch {} }
+            foreach ($d in @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'MEDIA' OR PNPClass = 'AudioEndpoint'" -ErrorAction SilentlyContinue | Where-Object { [int]$_.ConfigManagerErrorCode -ne 0 })) {
+                $code = [int]$d.ConfigManagerErrorCode
+                if ($code -eq 45) { continue }
+                if ($code -eq 22) {
+                    if (-not $noOut) { continue }
+                    try { Enable-PnpDevice -InstanceId $d.PNPDeviceID -Confirm:$false -ErrorAction Stop; Write-Log ('Включено устройство: ' + $d.Name) 'ok' }
+                    catch { Write-Log ('Не удалось включить «' + $d.Name + '»: ' + $_.Exception.Message) 'warn'; $ok = $false }
+                } elseif ($code -eq 28) {
+                    Write-Log ('Нет драйвера: ' + $d.Name + ' - установите его на вкладке «Драйверы»') 'warn'; $ok = $false
+                } else {
+                    if (-not (Restart-PnpDeviceSafe -InstanceId $d.PNPDeviceID -Name $d.Name)) { $ok = $false }
+                }
+            }
+            # 3. Громкость и «без звука» у устройства по умолчанию.
+            Start-Sleep -Seconds 1
+            if (Initialize-PotatoAudio) {
+                try {
+                    if (-not [PotatoAudio]::HasDefault()) { Write-Log 'Windows не видит ни одного устройства вывода звука: проверьте, что колонки или наушники подключены, и драйвер на вкладке «Драйверы»' 'warn'; $ok = $false }
+                    else {
+                        if ([PotatoAudio]::GetMute()) { [PotatoAudio]::SetMute($false); Write-Log 'Снят режим «без звука»' 'ok' }
+                        $v = [PotatoAudio]::GetVolume()
+                        if ($v -ge 0 -and $v -lt 10) { [PotatoAudio]::SetVolume(50); Write-Log ('Громкость была ' + $v + '% - поставлена 50%') 'ok' }
+                    }
+                } catch { Write-Log ('Громкость: ' + $_.Exception.Message) 'warn' }
+            }
+            if ($ok) { Write-Log 'Звук проверен и починен' 'ok' }
+        }
+        'devices' {
+            $list = Get-ProblemDevices
+            if (-not $list.Count) { Write-Log 'Устройств с ошибками нет' 'ok' }
+            foreach ($d in $list) {
+                if ($d.Code -eq 28) { Write-Log ('Нет драйвера: ' + $d.Name + ' - установите его на вкладке «Драйверы»') 'warn'; $ok = $false; continue }
+                if (-not (Restart-PnpDeviceSafe -InstanceId $d.Id -Name $d.Name)) { $ok = $false }
+            }
+            $left = Get-ProblemDevices
+            if ($list.Count -and -not $left.Count) { Write-Log 'Все устройства работают' 'ok' }
+            elseif ($left.Count) { Write-Log ('Остались с ошибкой: ' + (($left | ForEach-Object { $_.Name }) -join ', ')) 'warn'; $ok = $false }
+        }
     }
-    Add-History -Kind 'service' -Name ('Обслуживание: ' + $Id) -Result $(if ($ok) { 'ok' } else { 'fail' })
+    $tt = @(Get-RepairTools | Where-Object { $_.Id -eq $Id })[0]
+    Add-History -Kind 'service' -Name ('Обслуживание: ' + $(if ($tt) { $tt.Title } else { $Id })) -Result $(if ($ok) { 'ok' } else { 'fail' })
     return $ok
+}
+
+# --- Авто-диагностика «Починить Windows» ---
+# Каждая проверка только смотрит и ничего не меняет. Результат: Level ok | bad | warn | skip,
+# Fix - Id починки из Get-RepairTools (пусто - автоматически не починить), Page - куда отправить руками.
+
+function Test-PingHost {
+    param([string]$HostName, [int]$TimeoutMs = 1500)
+    try {
+        $r = (New-Object System.Net.NetworkInformation.Ping).Send($HostName, $TimeoutMs)
+        if ($r.Status -eq 'Success') { return [int]$r.RoundtripTime }
+    } catch {}
+    return -1
+}
+
+function Get-RepairDiagnosis {
+    param([string[]]$Only = @())
+    $all = @('net', 'sound', 'time', 'wu', 'print', 'disk', 'devices', 'files')
+    $areas = if ($Only.Count) { @($all | Where-Object { $Only -contains $_ }) } else { $all }
+    $res = New-Object System.Collections.ArrayList
+    $mk = { param($Area, $Title, $How, $Level, $Text, $Fix = '', $Page = '') [void]$res.Add(@{ Area = $Area; Title = $Title; How = $How; Level = $Level; Text = $Text; Fix = $Fix; Page = $Page }) }
+    $netOk = $false
+    $i = 0
+    foreach ($a in $areas) {
+        if (Test-JobCancel) { break }
+        Set-JobProgress -Value ($i / $areas.Count) -Status ('Проверка ' + ($i + 1) + ' из ' + $areas.Count)
+        $i++
+        try {
+            switch ($a) {
+                'net' {
+                    $how = 'адаптер → роутер → интернет → адреса сайтов (DNS)'
+                    $up = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
+                    if (-not $up.Count) { & $mk 'net' 'Интернет' $how 'bad' 'Нет подключения: кабель не вставлен или Wi-Fi не подключён' '' 'network'; break }
+                    $gw = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway } | ForEach-Object { $_.IPv4DefaultGateway.NextHop }) | Select-Object -First 1
+                    $pGw = if ($gw) { Test-PingHost $gw } else { -1 }
+                    $pNet = Test-PingHost '1.1.1.1'
+                    if ($pNet -lt 0) { $pNet = Test-PingHost '8.8.8.8' }
+                    $dns = $false
+                    try { $dns = [bool](@([System.Net.Dns]::GetHostAddresses('www.msftconnecttest.com')).Count) } catch {}
+                    if ($pNet -ge 0 -and $dns) { $netOk = $true; & $mk 'net' 'Интернет' $how 'ok' ('Работает, отклик ' + $pNet + ' мс') }
+                    elseif ($pNet -ge 0) { & $mk 'net' 'Интернет' $how 'bad' 'Интернет есть, но адреса сайтов не открываются (DNS)' 'net' }
+                    elseif (-not $gw) { & $mk 'net' 'Интернет' $how 'bad' 'Адаптер подключён, но адрес от роутера не получен' 'net' 'network' }
+                    elseif ($pGw -lt 0) { & $mk 'net' 'Интернет' $how 'warn' 'Роутер не отвечает: перезагрузите роутер и проверьте кабель' '' 'network' }
+                    else { & $mk 'net' 'Интернет' $how 'bad' 'До роутера доходит, дальше нет: проблема у провайдера или в настройках сети' 'net' 'network' }
+                }
+                'sound' {
+                    $how = 'службы звука, устройство вывода, драйвер, громкость'
+                    $bad = @()
+                    foreach ($n in @('AudioEndpointBuilder', 'Audiosrv')) {
+                        $svc = Get-Service -Name $n -ErrorAction SilentlyContinue
+                        if ($svc -and ($svc.Status -ne 'Running' -or $svc.StartType -eq 'Disabled')) { $bad += ('служба «' + $svc.DisplayName + '» ' + $(if ($svc.StartType -eq 'Disabled') { 'отключена' } else { 'остановлена' })) }
+                    }
+                    $media = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'MEDIA' OR PNPClass = 'AudioEndpoint'" -ErrorAction SilentlyContinue)
+                    $noDrv = @($media | Where-Object { [int]$_.ConfigManagerErrorCode -eq 28 })
+                    $off = @($media | Where-Object { [int]$_.ConfigManagerErrorCode -eq 22 })
+                    foreach ($d in @($media | Where-Object { $c = [int]$_.ConfigManagerErrorCode; $c -ne 0 -and $c -ne 22 -and $c -ne 28 -and $c -ne 45 })) { $bad += ('«' + $d.Name + '»: ошибка драйвера (код ' + $d.ConfigManagerErrorCode + ')') }
+                    $hasDev = $null
+                    if (-not $bad.Count -and (Initialize-PotatoAudio)) {
+                        try {
+                            $hasDev = [PotatoAudio]::HasDefault()
+                            if ($hasDev) {
+                                if ([PotatoAudio]::GetMute()) { $bad += 'включён режим «без звука»' }
+                                $v = [PotatoAudio]::GetVolume(); if ($v -ge 0 -and $v -lt 10) { $bad += ('громкость ' + $v + '%') }
+                            }
+                        } catch {}
+                    }
+                    # Отключённое устройство - поломка, только если звука нет вообще (HDMI монитора часто отключают нарочно).
+                    if (-not $bad.Count -and $hasDev -eq $false -and $off.Count) { $bad += ('«' + $off[0].Name + '» отключено') }
+                    if ($bad.Count) { & $mk 'sound' 'Звук' $how 'bad' (($bad -join ', ').Substring(0, 1).ToUpper() + ($bad -join ', ').Substring(1)) 'sound' }
+                    elseif ($noDrv.Count) { & $mk 'sound' 'Звук' $how 'bad' ('Нет драйвера звука: ' + $noDrv[0].Name) '' 'drivers' }
+                    elseif ($hasDev -eq $false) { & $mk 'sound' 'Звук' $how 'warn' 'Windows не видит колонок или наушников - проверьте, что они подключены' '' 'drivers' }
+                    else { & $mk 'sound' 'Звук' $how 'ok' 'В порядке' }
+                }
+                'time' {
+                    $how = 'сверка часов с сервером в интернете'
+                    $svc = Get-Service -Name w32time -ErrorAction SilentlyContinue
+                    if (-not $netOk) { & $mk 'time' 'Время' $how 'skip' 'Нет интернета - не с чем сверить'; break }
+                    $srv = $null
+                    try {
+                        $rq = [System.Net.WebRequest]::Create('http://www.msftconnecttest.com/connecttest.txt')
+                        $rq.Method = 'HEAD'; $rq.Timeout = 5000
+                        $rp = $rq.GetResponse(); $hd = $rp.Headers['Date']; $rp.Close()
+                        if ($hd) { $srv = [datetime]::Parse($hd, [System.Globalization.CultureInfo]::InvariantCulture).ToUniversalTime() }
+                    } catch {}
+                    if (-not $srv) { & $mk 'time' 'Время' $how 'skip' 'Сервер времени не ответил'; break }
+                    $diff = [math]::Abs(((Get-Date).ToUniversalTime() - $srv).TotalSeconds)
+                    if ($diff -gt 120) { & $mk 'time' 'Время' $how 'bad' ('Часы сбиты на ' + $(if ($diff -ge 3600) { Format-Duration $diff } else { [string][int]($diff / 60) + ' мин' })) 'time' }
+                    elseif ($svc -and $svc.StartType -eq 'Disabled') { & $mk 'time' 'Время' $how 'warn' 'Часы верные, но служба времени отключена - со временем уплывут' 'time' }
+                    else { & $mk 'time' 'Время' $how 'ok' ('Расхождение ' + [int]$diff + ' сек - норма') }
+                }
+                'wu' {
+                    $how = 'службы обновления, ошибки установки за 2 недели'
+                    $svc = Get-Service -Name wuauserv -ErrorAction SilentlyContinue
+                    $fails = @()
+                    try { $fails = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 20; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 50 -ErrorAction Stop) } catch {}
+                    if ($svc -and $svc.StartType -eq 'Disabled') { & $mk 'wu' 'Центр обновления' $how 'bad' 'Служба обновления отключена - не приходят обновления безопасности' 'wu' }
+                    elseif ($fails.Count -ge 3) { & $mk 'wu' 'Центр обновления' $how 'bad' ('Обновления не ставятся: ' + $fails.Count + ' ошибок за 2 недели') 'wu' }
+                    else { & $mk 'wu' 'Центр обновления' $how 'ok' 'В порядке' }
+                }
+                'print' {
+                    $how = 'диспетчер печати, зависшие задания'
+                    $pr = @()
+                    try { $pr = @(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.PortName -notmatch '^(PORTPROMPT|nul|SHRFAX|XPS|FILE|OneNote)' -and $_.Name -notmatch '(?i)pdf|xps|onenote|fax|факс' }) } catch {}
+                    if (-not $pr.Count) { & $mk 'print' 'Печать' $how 'skip' 'Принтеров нет'; break }
+                    $sp = Get-Service -Name Spooler -ErrorAction SilentlyContinue
+                    $old = @(Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'System32\spool\PRINTERS') -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-15) })
+                    if ($sp -and $sp.Status -ne 'Running') { & $mk 'print' 'Печать' $how 'bad' 'Диспетчер печати остановлен' 'print' }
+                    elseif ($old.Count) { & $mk 'print' 'Печать' $how 'bad' 'В очереди застряли задания' 'print' }
+                    else { & $mk 'print' 'Печать' $how 'ok' ('Принтеров: ' + $pr.Count + ', очередь пустая') }
+                }
+                'disk' {
+                    $how = 'здоровье диска, ошибки файловой системы, свободное место'
+                    $sick = @()
+                    try { $sick = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.HealthStatus -and [string]$_.HealthStatus -ne 'Healthy' }) } catch {}
+                    $ntfs = @()
+                    try { $ntfs = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Ntfs'; Id = 55, 98; StartTime = (Get-Date).AddDays(-30) } -MaxEvents 5 -ErrorAction Stop) } catch {}
+                    $d = Get-SystemDriveInfo
+                    $freePct = if ($d.Total -gt 0) { $d.Free / $d.Total } else { 1 }
+                    if ($sick.Count) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'bad' ('Диск «' + $sick[0].FriendlyName + '» сообщает о неисправности - скопируйте важные файлы') }
+                    elseif ($ntfs.Count) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'bad' 'Windows находила ошибки файловой системы' 'chkdsk' }
+                    elseif ($freePct -lt 0.10) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'warn' ('Мало места: свободно ' + (Format-Size $d.Free)) '' 'clean' }
+                    else { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'ok' ('Здоров, свободно ' + (Format-Size $d.Free)) }
+                }
+                'devices' {
+                    $how = 'Диспетчер устройств: жёлтые знаки и ошибки драйверов'
+                    $list = @(Get-ProblemDevices | Where-Object { $_.Class -ne 'MEDIA' -and $_.Class -ne 'AudioEndpoint' })
+                    $noDrv = @($list | Where-Object { $_.Code -eq 28 })
+                    $err = @($list | Where-Object { $_.Code -ne 28 })
+                    if ($err.Count) { & $mk 'devices' 'Устройства' $how 'bad' ('С ошибкой: ' + (($err | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ') + $(if ($err.Count -gt 3) { ' и ещё ' + ($err.Count - 3) } else { '' })) 'devices' }
+                    elseif ($noDrv.Count) { & $mk 'devices' 'Устройства' $how 'warn' ('Без драйвера: ' + (($noDrv | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ')) '' 'drivers' }
+                    else { & $mk 'devices' 'Устройства' $how 'ok' 'Ошибок нет' }
+                }
+                'files' {
+                    $how = 'быстрая проверка хранилища компонентов (DISM /CheckHealth)'
+                    $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\dism.exe') -Arguments '/Online /Cleanup-Image /CheckHealth' -TimeoutSec 300 -Encoding oem -Quiet
+                    if ($r.Output -match '(?i)not repairable|не подлежит восстановлению') { & $mk 'files' 'Системные файлы' $how 'bad' 'Повреждения, которые DISM не восстановит: нужна переустановка поверх' }
+                    elseif ($r.Output -match '(?i)is repairable|подлежит восстановлению') { & $mk 'files' 'Системные файлы' $how 'bad' 'Найдены повреждения - можно починить (15-40 минут)' 'sfcdism' }
+                    elseif ($r.Code -eq 0) { & $mk 'files' 'Системные файлы' $how 'ok' 'Повреждений нет' }
+                    else { & $mk 'files' 'Системные файлы' $how 'skip' ('Не удалось проверить (код ' + $r.Code + ')') }
+                }
+            }
+        } catch { & $mk $a $a '' 'skip' ('Не удалось проверить: ' + $_.Exception.Message) }
+    }
+    return , @($res)
 }
 
 # --- Автообслуживание по расписанию ---
@@ -196,16 +431,45 @@ function Unregister-Maintenance {
 function Build-Page_service {
     $ui = @{ Days = @{}; DayBtns = @() }
     $L = New-PageLayout -Title 'Обслуживание' -Subtitle 'Починка Windows, обслуживание по расписанию и данные PotatoPC'
-    $all = New-Button -Text 'Починить Windows' -Icon 'shield' -Kind Primary -OnClick { Start-Repair -Id 'sfcdism' }
+    $all = New-Button -Text 'Починить Windows' -Icon 'shield' -Kind Primary -OnClick { Start-AutoRepair }
     $refresh = New-Button -Text 'Обновить' -Icon 'refresh' -Kind Ghost -OnClick { Show-Page_service }
     $refresh.Margin = New-Thickness 10, 0, 0, 0
     $all.Margin = New-Thickness 10, 0, 0, 0
     [void]$L.HeaderRight.Children.Add($refresh)
     [void]$L.HeaderRight.Children.Add($all)
-    $sec = New-Section -Title 'Починка Windows'
+    # Авто-диагностика: сначала только смотрит, потом чинит найденное.
+    $ui.DiagBtn = New-Button -Text 'Проверить и починить' -Icon 'search' -Kind Small -OnClick { Start-AutoRepair }
+    $as = New-Section -Title 'Починить Windows автоматически' -Right @($ui.DiagBtn)
+    $intro = 'Что-то не работает, а что именно - непонятно? PotatoPC проверит интернет, звук, время, Центр обновления, печать, диск, устройства и системные файлы, покажет, что сломано, и починит только это. Пока идёт проверка, ничего не меняется.'
+    [void]$as.Body.Children.Add((New-Text -Text $intro -Size 13 -Color 'Muted' -Wrap -Margin (16, 0, 16, 12)))
+    $ui.DiagBanner = New-Stack -Margin (16, 0, 16, 0)
+    $ui.DiagList = New-Stack
+    [void]$as.Body.Children.Add($ui.DiagBanner)
+    [void]$as.Body.Children.Add($ui.DiagList)
+    [void]$L.Body.Children.Add($as.Root)
+
+    # Ручная починка: одна - кнопкой в строке, несколько - галочками.
+    $ui.Checks = @()
+    $ui.SelCount = New-Text -Text '' -Size 12 -Color 'Muted' -Margin (0, 0, 10, 0)
+    $selAll = New-Button -Text 'Выбрать всё' -Kind Small -OnClick { foreach ($c in $script:SvUi.Checks) { $c.IsChecked = $true } }
+    $selNone = New-Button -Text 'Снять' -Kind Small -OnClick { foreach ($c in $script:SvUi.Checks) { $c.IsChecked = $false } }
+    $selNone.Margin = New-Thickness 8, 0, 0, 0
+    $ui.RunSel = New-Button -Text 'Запустить выбранные' -Icon 'play' -Kind Small -OnClick { Start-RepairSet -Ids @($script:SvUi.Checks | Where-Object { $_.IsChecked } | ForEach-Object { [string]$_.Tag }) }
+    $ui.RunSel.Margin = New-Thickness 8, 0, 0, 0
+    $sec = New-Section -Title 'Починка вручную' -Right @($ui.SelCount, $selAll, $selNone, $ui.RunSel)
+    [void]$sec.Body.Children.Add((New-Text -Text 'Одну починку - кнопкой «Запустить» в её строке. Несколько - отметьте галочками и нажмите «Запустить выбранные»: выполнятся по очереди.' -Size 12 -Color 'Muted' -Wrap -Margin (16, 0, 16, 10)))
     foreach ($t in (Get-RepairTools)) {
-        $b = New-Button -Text 'Запустить' -Kind Small -Tag $t.Id -OnClick { Start-Repair -Id $this.Tag }
-        [void]$sec.Body.Children.Add((New-Row -Left (New-IconTile -Icon $t.Icon) -Main (New-TitleBlock -Title $t.Title -Sub $t.Desc) -Right @($b)))
+        $cb = New-CheckBox -Tag $t.Id -OnChange { Update-RepairSelection }
+        $cb.VerticalAlignment = 'Center'; $cb.Margin = New-Thickness 0, 0, 12, 0
+        $ui.Checks += , $cb
+        $left = New-Stack -Orientation Horizontal -Children @($cb, (New-IconTile -Icon $t.Icon))
+        $right = @()
+        if ($t.Reboot) { $right += (New-OutlineChip 'перезагрузка') }
+        if ($t.Long) { $right += (New-OutlineChip '15-40 мин') }
+        $right += (New-Button -Text 'Запустить' -Kind Small -Tag $t.Id -OnClick { Start-Repair -Id $this.Tag })
+        $tb = New-TitleBlock -Title $t.Title -Sub $t.Desc
+        $tb.Children[1].TextWrapping = 'Wrap'
+        [void]$sec.Body.Children.Add((New-Row -Left $left -Main $tb -Right $right))
     }
     [void]$L.Body.Children.Add($sec.Root)
 
@@ -289,6 +553,7 @@ function Build-Page_service {
     [void]$ps.Body.Children.Add($mkp)
     [void]$L.Body.Children.Add($ps.Root)
     $script:SvUi = $ui
+    Update-RepairSelection
     return $L.Root
 }
 
@@ -366,6 +631,163 @@ function Start-Repair {
     if ($Id -eq 'net' -and -not (Show-Confirm -Message 'Сбросить сетевые настройки? Пропадут ручные настройки IP, VPN-адаптеры может понадобиться переустановить. После сброса нужна перезагрузка.' -Warning)) { return }
     if ($Id -eq 'icons' -and -not (Show-Confirm -Message 'Проводник и панель задач перезапустятся на пару секунд. Продолжить?')) { return }
     Start-BgTask -Name $t.Title -Vars @{ Id = $Id } -Script { Invoke-RepairTool -Id $Id } | Out-Null
+}
+
+function Get-RepairWarnings {
+    # Предупреждения к подтверждению сразу для нескольких починок.
+    param([string[]]$Ids)
+    $w = @()
+    if ($Ids -contains 'net') { $w += 'Сброс сети: пропадут ручные настройки IP, VPN-адаптеры может понадобиться переустановить.' }
+    if ($Ids -contains 'icons') { $w += 'Проводник и панель задач перезапустятся на пару секунд.' }
+    if ($Ids -contains 'sfcdism') { $w += 'Проверка системных файлов идёт 15-40 минут.' }
+    if (@(Get-RepairTools | Where-Object { $Ids -contains $_.Id -and $_.Reboot }).Count) { $w += 'После выполнения нужна перезагрузка.' }
+    return , $w
+}
+
+function Update-RepairSelection {
+    $ui = $script:SvUi
+    if (-not $ui -or -not $ui.RunSel) { return }
+    $n = @($ui.Checks | Where-Object { $_.IsChecked }).Count
+    $ui.SelCount.Text = 'выбрано: ' + $n + ' из ' + $ui.Checks.Count
+    Set-ButtonText -Button $ui.RunSel -Text ('Запустить выбранные (' + $n + ')')
+    $ui.RunSel.IsEnabled = ($n -gt 0)
+}
+
+function Start-RepairSet {
+    param([string[]]$Ids)
+    $Ids = @($Ids | Where-Object { $_ })
+    if (-not $Ids.Count) { return }
+    if ($Ids.Count -eq 1) { Start-Repair -Id $Ids[0]; return }
+    $tools = @(Get-RepairTools | Where-Object { $Ids -contains $_.Id })
+    $msg = 'Запустить по очереди:' + "`n" + (($tools | ForEach-Object { '  • ' + $_.Title }) -join "`n")
+    $w = Get-RepairWarnings -Ids $Ids
+    if ($w.Count) { $msg += "`n`n" + ($w -join "`n") }
+    if (-not (Show-Confirm -Message $msg -Title 'Починка Windows' -Warning:($Ids -contains 'net'))) { return }
+    $order = @($tools | ForEach-Object { $_.Id })
+    Start-BgTask -Name ('Починка: ' + $order.Count + ' шт.') -Vars @{ Ids = $order } -Script {
+        $i = 0; $bad = @()
+        foreach ($id in $Ids) {
+            if (Test-JobCancel) { break }
+            $t = @(Get-RepairTools | Where-Object { $_.Id -eq $id })[0]
+            Set-JobProgress -Value ($i / $Ids.Count) -Status $t.Title
+            Write-Log ($t.Title) 'head'
+            if (-not (Invoke-RepairTool -Id $id)) { $bad += $t.Title }
+            $i++
+        }
+        if ($bad.Count) { Write-Log ('Не всё получилось: ' + ($bad -join ', ') + ' - подробности выше') 'warn' } else { Write-Log 'Все выбранные починки выполнены' 'ok' }
+    } | Out-Null
+}
+
+$script:SvDiag = @()
+$script:SvDiagState = ''
+
+function Start-AutoRepair {
+    $ui = $script:SvUi
+    if ($script:SvDiagState -eq 'scan' -or $script:SvDiagState -eq 'fix') { return }
+    if ($script:CurrentPage -ne 'service') { Show-Page 'service' }
+    $script:SvDiagState = 'scan'
+    Show-DiagResults
+    Start-BgTask -Name 'Диагностика Windows' -Script { Get-RepairDiagnosis } -OnDone {
+        param($Result, $Err)
+        $script:SvDiagState = 'found'
+        $script:SvDiag = @($Result)
+        if ($Err) { Write-Log ('Диагностика: ' + $Err) 'err' }
+        Show-DiagResults
+    } | Out-Null
+}
+
+function Start-AutoFix {
+    $fix = @($script:SvDiag | Where-Object { $_.Fix -and $_.Level -ne 'ok' -and $_.Level -ne 'skip' })
+    if (-not $fix.Count) { return }
+    $ids = @($fix | ForEach-Object { $_.Fix } | Select-Object -Unique)
+    $msg = 'Починить найденное:' + "`n" + (($fix | ForEach-Object { '  • ' + $_.Title + ': ' + $_.Text }) -join "`n") + "`n`nПеред починкой будет создана точка восстановления."
+    $w = Get-RepairWarnings -Ids $ids
+    if ($w.Count) { $msg += "`n" + ($w -join "`n") }
+    if (-not (Show-Confirm -Message $msg -Title 'Починить Windows' -Warning:($ids -contains 'net'))) { return }
+    $areas = @($fix | ForEach-Object { $_.Area } | Select-Object -Unique)
+    $script:SvDiagState = 'fix'
+    Show-DiagResults
+    Start-BgTask -Name 'Починка найденного' -Vars @{ Ids = $ids; Areas = $areas } -Script {
+        [void](New-RestorePoint -Description 'PotatoPC: перед авто-починкой')
+        foreach ($id in $Ids) {
+            if (Test-JobCancel) { break }
+            $t = @(Get-RepairTools | Where-Object { $_.Id -eq $id })[0]
+            Write-Log ($t.Title) 'head'
+            [void](Invoke-RepairTool -Id $id)
+        }
+        # Сеть после сброса заработает только после перезагрузки - перепроверять её бессмысленно.
+        $re = @($Areas | Where-Object { $_ -ne 'net' -or $Ids -notcontains 'net' })
+        Write-Log 'Проверяю ещё раз то, что чинил...' 'head'
+        return @{ After = $(if ($re.Count) { Get-RepairDiagnosis -Only $re } else { @() }); Ids = $Ids }
+    } -OnDone {
+        param($Result, $Err)
+        $after = @(); if ($Result) { $after = @($Result.After) }
+        $new = @()
+        foreach ($d in $script:SvDiag) {
+            $a = @($after | Where-Object { $_.Area -eq $d.Area })[0]
+            if ($a) { $a.Was = $d.Level; $new += $a }
+            elseif ($d.Area -eq 'net' -and $Result -and @($Result.Ids) -contains 'net') { $d.Level = 'warn'; $d.Text = 'Сеть сброшена - перезагрузите компьютер'; $d.Fix = ''; $new += $d }
+            else { $new += $d }
+        }
+        $script:SvDiag = $new
+        $script:SvDiagState = 'done'
+        Show-DiagResults
+    } | Out-Null
+}
+
+function Show-DiagResults {
+    $ui = $script:SvUi
+    if (-not $ui -or -not $ui.DiagList) { return }
+    $ui.DiagBanner.Children.Clear(); $ui.DiagList.Children.Clear()
+    $st = $script:SvDiagState
+    $ui.DiagBtn.IsEnabled = ($st -ne 'scan' -and $st -ne 'fix')
+    Set-ButtonText -Button $ui.DiagBtn -Text $(if ($st -eq 'found' -or $st -eq 'done') { 'Проверить заново' } else { 'Проверить и починить' })
+    if (-not $st) { return }
+    if ($st -eq 'scan') {
+        [void]$ui.DiagBanner.Children.Add((New-Hint -Text 'Проверяю: интернет, звук, время, обновления, печать, диск, устройства, системные файлы. Обычно это 1-2 минуты, пока ничего не меняется.' -Kind 'info' -Margin (0, 0, 0, 14)))
+        return
+    }
+    $list = @($script:SvDiag)
+    $fixable = @($list | Where-Object { $_.Fix -and $_.Level -ne 'ok' -and $_.Level -ne 'skip' })
+    $manual = @($list | Where-Object { -not $_.Fix -and ($_.Level -eq 'bad' -or $_.Level -eq 'warn') })
+    if ($st -eq 'fix') {
+        [void]$ui.DiagBanner.Children.Add((New-Hint -Text 'Чиню найденное, потом проверю ещё раз. Ход работы - в журнале внизу.' -Kind 'info' -Margin (0, 0, 0, 14)))
+    } elseif ($st -eq 'done') {
+        $fixed = @($list | Where-Object { $_.Was -and $_.Was -ne 'ok' -and $_.Level -eq 'ok' })
+        $still = @($list | Where-Object { $_.Was -and $_.Level -ne 'ok' -and $_.Level -ne 'skip' })
+        $t = if ($fixed.Count) { 'Починено: ' + (($fixed | ForEach-Object { $_.Title }) -join ', ') + '.' } else { '' }
+        if ($still.Count) { $t += $(if ($t) { ' ' } else { '' }) + 'Не получилось: ' + (($still | ForEach-Object { $_.Title }) -join ', ') + ' - подробности в журнале и подсказки ниже.' }
+        if (-not $t) { $t = 'Готово.' }
+        $t += ' Всё записано в «Историю».'
+        [void]$ui.DiagBanner.Children.Add((New-Hint -Text $t -Kind $(if ($still.Count) { 'warn' } else { 'ok' }) -Margin (0, 0, 0, 14)))
+    } elseif ($fixable.Count) {
+        $g = New-Object System.Windows.Controls.DockPanel
+        $b = New-Button -Text $(if ($fixable.Count -eq 1) { 'Починить: ' + $fixable[0].Title.ToLower() } else { 'Починить найденное (' + $fixable.Count + ')' }) -Icon 'wrench' -Kind Primary -OnClick { Start-AutoFix }
+        $b.VerticalAlignment = 'Center'; $b.Margin = New-Thickness 16, 0, 0, 0
+        [System.Windows.Controls.DockPanel]::SetDock($b, 'Right')
+        [void]$g.Children.Add($b)
+        $txt = 'Найдено проблем: ' + ($fixable.Count + $manual.Count) + '. Починю: ' + (($fixable | ForEach-Object { $_.Title }) -join ', ') + '. Остальное не трогаю.'
+        if ($manual.Count) { $txt += ' Ещё ' + $manual.Count + ' - только руками, подсказки в списке.' }
+        [void]$g.Children.Add((New-Text -Text $txt -Size 13 -Wrap))
+        [void]$ui.DiagBanner.Children.Add((New-Card -Child $g -Padding (16, 12, 16, 12) -Margin (0, 0, 0, 14) -Background 'BadDim' -Border '#5A2626'))
+    } elseif ($manual.Count) {
+        [void]$ui.DiagBanner.Children.Add((New-Hint -Text ('Автоматически чинить нечего, но есть что сделать руками: ' + (($manual | ForEach-Object { $_.Title }) -join ', ') + '. Подсказки в списке.') -Kind 'warn' -Margin (0, 0, 0, 14)))
+    } else {
+        [void]$ui.DiagBanner.Children.Add((New-Hint -Text 'Всё в порядке. Если что-то всё равно не работает - выберите починку вручную ниже.' -Kind 'ok' -Margin (0, 0, 0, 14)))
+    }
+    $pages = @{ network = 'Сеть'; drivers = 'Драйверы'; clean = 'Очистка' }
+    foreach ($d in $list) {
+        $map = @{ ok = @('check', 'Ok'); bad = @('x', 'Bad'); warn = @('warn', 'Warn'); skip = @('ban', 'Muted') }
+        $m = $map[[string]$d.Level]; if (-not $m) { $m = $map.skip }
+        if ($st -eq 'fix' -and $d.Fix -and $d.Level -ne 'ok' -and $d.Level -ne 'skip') { $m = @('refresh', 'Accent') }
+        $res = New-Text -Text $(if ($st -eq 'fix' -and $m[0] -eq 'refresh') { 'чиню…' } else { [string]$d.Text }) -Size 12 -Color $m[1] -Wrap
+        $res.MaxWidth = 380; $res.TextAlignment = 'Right'
+        $right = @($res)
+        if ($d.Page -and $d.Level -ne 'ok' -and $pages.ContainsKey([string]$d.Page)) {
+            $right += (New-Button -Text ('Открыть «' + $pages[[string]$d.Page] + '»') -Kind Small -Tag ([string]$d.Page) -OnClick { Show-Page $this.Tag })
+        }
+        [void]$ui.DiagList.Children.Add((New-Row -Left (New-IconTile -Icon $m[0] -Color $m[1] -Size 30) -Main (New-TitleBlock -Title ([string]$d.Title) -Sub ([string]$d.How)) -Right $right))
+    }
 }
 
 function Switch-Maintenance {

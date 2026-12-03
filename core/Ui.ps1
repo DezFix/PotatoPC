@@ -57,6 +57,7 @@ $script:IconPaths = @{
     ban     = 'M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M5.6,5.6 L18.4,18.4'
     monitor = 'M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20'
     router  = 'M3,13 H21 V20 H3 Z M7,16.5 V16.6 M11,16.5 V16.6 M8.5,9.5 A5,5 0 0 1 15.5,9.5 M5.5,6.5 A9.5,9.5 0 0 1 18.5,6.5'
+    sound   = 'M4,9 H8 L13,5 V19 L8,15 H4 Z M16.5,9 A4,4 0 0 1 16.5,15 M19,6.5 A7.5,7.5 0 0 1 19,17.5'
     building = 'M3,21 H21 M5,21 V9 L12,4 L19,9 V21 M10,21 V15 H14 V21'
 }
 $script:CategoryIcons = @{ '01' = 'bolt'; '02' = 'broom'; '03' = 'eye'; '05' = 'mem'; '08' = 'shield'; '09' = 'wrench' }
