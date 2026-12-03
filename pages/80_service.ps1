@@ -13,6 +13,7 @@ function Get-RepairTools {
         @{ Id = 'chkdsk'; Title = 'Проверить диск ' + $env:SystemDrive; Desc = 'Поиск ошибок файловой системы без перезагрузки (chkdsk /scan)'; Icon = 'disk' }
         @{ Id = 'chkdskboot'; Title = 'Исправить диск при перезагрузке'; Desc = 'Если проверка нашла ошибки: исправление выполнится при следующем включении'; Icon = 'power'; Reboot = $true }
         @{ Id = 'net'; Title = 'Сбросить настройки сети'; Desc = 'Winsock, TCP/IP и кэш DNS - когда интернет «есть, но не работает»'; Icon = 'network'; Reboot = $true }
+        @{ Id = 'wurestore'; Title = 'Вернуть вырезанный Центр обновления'; Desc = 'Когда обновления «вырезали» сборкой или оптимизатором: снимает политики и вечную паузу, разблокирует hosts, брандмауэр и запуск программ обновления, возвращает службы (удалённые создаёт заново), сбрасывает кэш. Копия реестра - в «Истории»'; Icon = 'refresh'; Reboot = $true }
         @{ Id = 'wu'; Title = 'Починить Центр обновления'; Desc = 'Останавливает службы обновления и пересоздаёт их кэш (SoftwareDistribution, catroot2)'; Icon = 'refresh' }
         @{ Id = 'icons'; Title = 'Пересоздать кэш значков'; Desc = 'Когда у ярлыков пустые или чужие значки. Проводник перезапустится'; Icon = 'folder' }
         @{ Id = 'store'; Title = 'Сбросить кэш Microsoft Store'; Desc = 'Когда Магазин не открывается или не скачивает'; Icon = 'box' }
@@ -55,6 +56,235 @@ function Restart-PnpDeviceSafe {
         Write-Log ('Перезапущено: ' + $Name)
         return $true
     } catch { Write-Log ('Не удалось перезапустить «' + $Name + '»: ' + $_.Exception.Message) 'warn'; return $false }
+}
+
+# --- Центр обновления, вырезанный «оптимизаторами» и сборками ---
+# Только то, что блокирует обновления. Политики самого PotatoPC (отложка крупных обновлений,
+# без внезапной перезагрузки) не трогаются.
+
+function Get-WuServiceDefaults {
+    # Start: 2 авто, 3 вручную. Dll - файл службы в System32 (пусто - своя exe).
+    return @(
+        @{ Name = 'wuauserv'; Start = 3; Delayed = 0; Group = 'netsvcs'; Dll = 'wuaueng.dll'; Main = 'WUServiceMain'; Display = 'Центр обновления Windows'; Obj = 'LocalSystem'; Must = $true }
+        @{ Name = 'BITS'; Start = 3; Delayed = 0; Group = 'netsvcs'; Dll = 'qmgr.dll'; Main = ''; Display = 'Фоновая интеллектуальная служба передачи (BITS)'; Obj = 'LocalSystem'; Must = $true }
+        @{ Name = 'UsoSvc'; Start = 2; Delayed = 1; Group = 'netsvcs'; Dll = 'usosvc.dll'; Main = ''; Display = 'Служба оркестратора обновлений'; Obj = 'LocalSystem'; Must = $true }
+        @{ Name = 'CryptSvc'; Start = 2; Delayed = 0; Group = 'NetworkService'; Dll = 'cryptsvc.dll'; Main = ''; Display = 'Службы криптографии'; Obj = 'NT Authority\NetworkService'; Must = $false }
+        @{ Name = 'TrustedInstaller'; Start = 3; Delayed = 0; Group = ''; Dll = ''; Main = ''; Display = 'Установщик модулей Windows'; Obj = 'LocalSystem'; Must = $false }
+        @{ Name = 'WaaSMedicSvc'; Start = 3; Delayed = 0; Group = 'wusvcs'; Dll = 'WaaSMedicSvc.dll'; Main = ''; Display = 'Служба Windows Update Medic'; Obj = 'LocalSystem'; Must = $false }
+        @{ Name = 'DoSvc'; Start = 2; Delayed = 1; Group = 'NetworkService'; Dll = 'dosvc.dll'; Main = ''; Display = 'Оптимизация доставки'; Obj = 'NT Authority\NetworkService'; Must = $false }
+    )
+}
+
+function Get-WuPolicyBlocks {
+    # Значения, которые выключают обновления. Value = $null - блокирует любое значение.
+    $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+    return @(
+        @{ Key = $wu; Name = 'DisableWindowsUpdateAccess'; Value = $null }
+        @{ Key = $wu; Name = 'DoNotConnectToWindowsUpdateInternetLocations'; Value = $null }
+        @{ Key = $wu; Name = 'SetDisableUXWUAccess'; Value = $null }
+        @{ Key = $wu; Name = 'WUServer'; Value = $null }
+        @{ Key = $wu; Name = 'WUStatusServer'; Value = $null }
+        @{ Key = $wu; Name = 'UpdateServiceUrlAlternate'; Value = $null }
+        @{ Key = ($wu + '\AU'); Name = 'NoAutoUpdate'; Value = 1 }
+        @{ Key = ($wu + '\AU'); Name = 'UseWUServer'; Value = 1 }
+        @{ Key = ($wu + '\AU'); Name = 'AUOptions'; Value = 1 }
+        @{ Key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoWindowsUpdate'; Value = 1 }
+        @{ Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoWindowsUpdate'; Value = 1 }
+        @{ Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate'; Name = 'DisableWindowsUpdateAccess'; Value = 1 }
+        @{ Key = 'HKLM:\SYSTEM\Internet Communication Management\Internet Communication'; Name = 'DisableWindowsUpdateAccess'; Value = 1 }
+    )
+}
+
+# Функции, а не переменные: фоновые задачи не видят $script:-переменных.
+function Get-WuIfeo { return @('wuauclt.exe', 'UsoClient.exe', 'MoUsoCoreWorker.exe', 'usocoreworker.exe', 'WaaSMedicAgent.exe', 'SIHClient.exe', 'MusNotification.exe', 'MusNotificationUx.exe') }
+function Get-WuHostsRx { return '(?i)(windowsupdate|update\.microsoft|wustat|delivery\.mp\.microsoft|dl\.delivery|emdl\.ws\.microsoft|sls\.update|fe[23]\.(update|delivery))' }
+
+function Get-WuBlockers {
+    # Что мешает обновлениям. Возвращает список @{ Kind; Text }; пусто - не вырезано.
+    $out = New-Object System.Collections.ArrayList
+    $add = { param($k, $t) [void]$out.Add(@{ Kind = $k; Text = $t }) }
+    $sys = Join-Path $env:WINDIR 'System32'
+    foreach ($s in (Get-WuServiceDefaults)) {
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $s.Name
+        if (-not (Test-Path -LiteralPath $k)) { if ($s.Must) { & $add 'service' ('служба ' + $s.Name + ' удалена') }; continue }
+        $st = (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).Start
+        if ([int]$st -eq 4) { & $add 'service' ('служба ' + $s.Name + ' отключена') }
+        if ($s.Dll) {
+            $dll = (Get-ItemProperty -LiteralPath ($k + '\Parameters') -ErrorAction SilentlyContinue).ServiceDll
+            if ($dll -and ([Environment]::ExpandEnvironmentVariables([string]$dll)) -notlike ('*\' + $s.Dll)) { & $add 'service' ('служба ' + $s.Name + ': подменён файл службы') }
+        }
+        if ($s.Must -and $s.Dll -and -not (Test-Path -LiteralPath (Join-Path $sys $s.Dll))) { & $add 'files' ('нет файла ' + $s.Dll) }
+    }
+    foreach ($p in (Get-WuPolicyBlocks)) {
+        $v = (Get-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction SilentlyContinue).($p.Name)
+        if ($null -eq $v) { continue }
+        if ($null -eq $p.Value -or [string]$v -eq [string]$p.Value) {
+            if ($p.Name -eq 'DisableWindowsUpdateAccess' -and [string]$v -eq '0') { continue }
+            & $add 'policy' ('политика ' + $p.Name)
+        }
+    }
+    $spv = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name SettingsPageVisibility -ErrorAction SilentlyContinue).SettingsPageVisibility
+    if ($spv -and [string]$spv -match '(?i)hide:.*windowsupdate') { & $add 'policy' 'страница «Обновление» скрыта из Параметров' }
+    $ux = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -ErrorAction SilentlyContinue
+    if ($ux -and $ux.PauseUpdatesExpiryTime) {
+        try { if ([datetime]::Parse([string]$ux.PauseUpdatesExpiryTime).ToUniversalTime() -gt (Get-Date).ToUniversalTime().AddDays(40)) { & $add 'pause' 'обновления поставлены на паузу на годы вперёд' } } catch {}
+    }
+    foreach ($e in (Get-WuIfeo)) {
+        $d = (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $e) -Name Debugger -ErrorAction SilentlyContinue).Debugger
+        if ($d) { & $add 'ifeo' ('запуск ' + $e + ' заблокирован') }
+    }
+    $hosts = Join-Path $sys 'drivers\etc\hosts'
+    try {
+        $hl = @([System.IO.File]::ReadAllLines($hosts) | Where-Object { $_ -notmatch '^\s*#' -and $_ -match (Get-WuHostsRx) })
+        if ($hl.Count) { & $add 'hosts' ('в файле hosts заблокированы адреса обновлений (' + $hl.Count + ')') }
+    } catch {}
+    try {
+        $fw = @(Get-NetFirewallRule -Action Block -Enabled True -ErrorAction Stop | Where-Object { $_.DisplayName -match '(?i)update|wuauserv|usosvc|waasmedic|обновлен' })
+        if ($fw.Count) { & $add 'firewall' ('правила брандмауэра блокируют обновления (' + $fw.Count + ')') }
+    } catch {}
+    try {
+        $tk = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\WindowsUpdate\' -ErrorAction SilentlyContinue) + @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\UpdateOrchestrator\' -ErrorAction SilentlyContinue)
+        $off = @($tk | Where-Object { $_ -and $_.State -eq 'Disabled' -and $_.TaskName -match '(?i)scan|scheduled start|schedule scan|usoscan' })
+        if ($off.Count -ge 2) { & $add 'tasks' ('отключены задачи проверки обновлений (' + $off.Count + ')') }
+    } catch {}
+    # Без запятой: вызывать как @(Get-WuBlockers).
+    return $out.ToArray()
+}
+
+function Repair-WindowsUpdateBlocks {
+    # Фон. Снимает блокировки и восстанавливает службы. Копия реестра и hosts - для отката из «Истории».
+    $sys = Join-Path $env:WINDIR 'System32'
+    $found = @(Get-WuBlockers)
+    if ($found.Count) { Write-Log ('Найдено: ' + (($found | ForEach-Object { $_.Text }) -join '; ')) } else { Write-Log 'Явных блокировок не найдено - восстанавливаю службы и сбрасываю кэш' }
+    if (@($found | Where-Object { $_.Kind -eq 'files' }).Count) {
+        Write-Log ('Из Windows удалены файлы обновлений (' + (($found | Where-Object { $_.Kind -eq 'files' } | ForEach-Object { $_.Text }) -join ', ') + '). Без них службы не заработают: нужна переустановка «поверх» с флешки или ISO с сохранением файлов и программ.') 'err'
+    }
+    [void](New-RestorePoint -Description 'PotatoPC: перед восстановлением Центра обновления')
+    $dir = Join-Path $BackupFolder ('wurestore-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $n = 0
+    $keys = @('HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer',
+        'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate', 'HKLM\SYSTEM\Internet Communication Management\Internet Communication', 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings')
+    $keys += @(Get-WuServiceDefaults | ForEach-Object { 'HKLM\SYSTEM\CurrentControlSet\Services\' + $_.Name })
+    $keys += @((Get-WuIfeo) | ForEach-Object { 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $_ })
+    foreach ($k in $keys) {
+        $ps = $k -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
+        if (-not (Test-Path -LiteralPath $ps)) { continue }
+        $n++
+        [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'reg.exe') -Arguments ('export "' + $k + '" "' + (Join-Path $dir ($n.ToString('000') + '.reg')) + '" /y') -TimeoutSec 60 -Quiet)
+    }
+    $hosts = Join-Path $sys 'drivers\etc\hosts'
+    if (Test-Path -LiteralPath $hosts) { Copy-Item -LiteralPath $hosts -Destination (Join-Path $dir 'hosts.bak') -Force -ErrorAction SilentlyContinue }
+    $ok = $true
+
+    # 1. Политики
+    foreach ($p in (Get-WuPolicyBlocks)) {
+        $v = (Get-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction SilentlyContinue).($p.Name)
+        if ($null -eq $v) { continue }
+        if ($null -ne $p.Value -and [string]$v -ne [string]$p.Value) { continue }
+        try { Remove-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction Stop; Write-Log ('Снята политика ' + $p.Name) 'ok' } catch { Write-Log ('Политика ' + $p.Name + ': ' + $_.Exception.Message) 'warn'; $ok = $false }
+    }
+    $ek = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+    $spv = [string](Get-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -ErrorAction SilentlyContinue).SettingsPageVisibility
+    if ($spv -match '(?i)^hide:') {
+        $left = @($spv.Substring(5).Split(';') | Where-Object { $_ -and $_ -notmatch '(?i)windowsupdate|windowsinsider|delivery-optimization' })
+        if ($left.Count) { Set-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -Value ('hide:' + ($left -join ';')) } else { Remove-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -ErrorAction SilentlyContinue }
+        Write-Log 'Страница «Обновление и безопасность» снова видна в Параметрах' 'ok'
+    }
+    $ux = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+    # Пауза снимается, только если она на годы вперёд (обычную паузу на неделю-две не трогаем).
+    if (@($found | Where-Object { $_.Kind -eq 'pause' }).Count) {
+        foreach ($pn in @('PauseUpdatesExpiryTime', 'PauseUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseFeatureUpdatesStartTime', 'PauseQualityUpdatesEndTime', 'PauseQualityUpdatesStartTime')) {
+            $pv = (Get-ItemProperty -LiteralPath $ux -Name $pn -ErrorAction SilentlyContinue).$pn
+            if ($pv) { Remove-ItemProperty -LiteralPath $ux -Name $pn -ErrorAction SilentlyContinue }
+        }
+        Write-Log 'Пауза обновлений снята' 'ok'
+    }
+
+    # 2. Блокировка запуска программ обновления (IFEO Debugger)
+    foreach ($e in (Get-WuIfeo)) {
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $e
+        if ((Get-ItemProperty -LiteralPath $k -Name Debugger -ErrorAction SilentlyContinue).Debugger) {
+            try { Remove-ItemProperty -LiteralPath $k -Name Debugger -ErrorAction Stop; Write-Log ('Разблокирован запуск ' + $e) 'ok' } catch { Write-Log ($e + ': ' + $_.Exception.Message) 'warn'; $ok = $false }
+        }
+    }
+
+    # 3. hosts
+    try {
+        $lines = [System.IO.File]::ReadAllLines($hosts)
+        $keep = @($lines | Where-Object { $_ -match '^\s*#' -or $_ -notmatch (Get-WuHostsRx) })
+        if ($keep.Count -lt $lines.Count) {
+            $fi = Get-Item -LiteralPath $hosts -Force
+            if ($fi.IsReadOnly) { $fi.IsReadOnly = $false }
+            [System.IO.File]::WriteAllLines($hosts, [string[]]$keep, (New-Object System.Text.UTF8Encoding($false)))
+            [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'ipconfig.exe') -Arguments '/flushdns' -TimeoutSec 30 -Quiet)
+            Write-Log ('Из hosts убраны строки, блокирующие обновления: ' + ($lines.Count - $keep.Count)) 'ok'
+        }
+    } catch { Write-Log ('hosts: ' + $_.Exception.Message) 'warn'; $ok = $false }
+
+    # 4. Брандмауэр: правила выключаются, а не удаляются - их можно включить обратно.
+    try {
+        foreach ($r in @(Get-NetFirewallRule -Action Block -Enabled True -ErrorAction Stop | Where-Object { $_.DisplayName -match '(?i)update|wuauserv|usosvc|waasmedic|обновлен' })) {
+            Disable-NetFirewallRule -Name $r.Name -ErrorAction SilentlyContinue
+            Write-Log ('Выключено правило брандмауэра: ' + $r.DisplayName) 'ok'
+        }
+    } catch {}
+
+    # 5. Службы: вернуть тип запуска и файл службы, удалённые - создать заново.
+    $grpKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Svchost'
+    foreach ($s in (Get-WuServiceDefaults)) {
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $s.Name
+        try {
+            if (-not (Test-Path -LiteralPath $k)) {
+                if (-not $s.Must) { Write-Log ('Службы ' + $s.Name + ' нет - пропускаю') 'warn'; continue }
+                if (-not (Test-Path -LiteralPath (Join-Path $sys $s.Dll))) { Write-Log ('Службу ' + $s.Name + ' не создать: нет файла ' + $s.Dll) 'warn'; $ok = $false; continue }
+                $bin = '%systemroot%\system32\svchost.exe -k ' + $s.Group + ' -p'
+                $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'sc.exe') -Arguments ('create ' + $s.Name + ' binPath= "' + $bin + '" type= share start= demand obj= LocalSystem DisplayName= "' + $s.Display + '"') -TimeoutSec 30 -Quiet
+                if ($r.Code -ne 0) { throw ('sc create: код ' + $r.Code) }
+                Set-ItemProperty -LiteralPath $k -Name ImagePath -Value $bin -Type ExpandString
+                Write-Log ('Служба ' + $s.Name + ' создана заново') 'ok'
+                $g = @((Get-ItemProperty -LiteralPath $grpKey -Name $s.Group -ErrorAction SilentlyContinue).($s.Group))
+                if ($g -notcontains $s.Name) { Set-ItemProperty -LiteralPath $grpKey -Name $s.Group -Value ([string[]](@($g | Where-Object { $_ }) + $s.Name)) -Type MultiString }
+            }
+            if ($s.Dll) {
+                $pk = $k + '\Parameters'
+                if (-not (Test-Path -LiteralPath $pk)) { New-Item -Path $pk -Force | Out-Null }
+                $cur = [string](Get-ItemProperty -LiteralPath $pk -Name ServiceDll -ErrorAction SilentlyContinue).ServiceDll
+                if (-not $cur -or ([Environment]::ExpandEnvironmentVariables($cur)) -notlike ('*\' + $s.Dll)) {
+                    Set-ItemProperty -LiteralPath $pk -Name ServiceDll -Value ('%SystemRoot%\System32\' + $s.Dll) -Type ExpandString
+                    Write-Log ('Служба ' + $s.Name + ': возвращён файл ' + $s.Dll) 'ok'
+                }
+                if ($s.Main -and -not (Get-ItemProperty -LiteralPath $pk -Name ServiceMain -ErrorAction SilentlyContinue).ServiceMain) { Set-ItemProperty -LiteralPath $pk -Name ServiceMain -Value $s.Main -Type String }
+            }
+            $st = [int](Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).Start
+            if ($st -eq 4 -or ($s.Must -and $st -ne $s.Start)) {
+                Set-ItemProperty -LiteralPath $k -Name Start -Value $s.Start -Type DWord -ErrorAction Stop
+                if ($s.Delayed) { Set-ItemProperty -LiteralPath $k -Name DelayedAutostart -Value 1 -Type DWord -ErrorAction SilentlyContinue }
+                Write-Log ('Служба ' + $s.Name + ': тип запуска ' + $(if ($s.Start -eq 2) { 'автоматически' } else { 'вручную' })) 'ok'
+            }
+        } catch { Write-Log ('Служба ' + $s.Name + ': ' + $_.Exception.Message) 'warn'; if ($s.Must) { $ok = $false } }
+    }
+
+    # 6. Задачи планировщика
+    foreach ($tp in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows\UpdateOrchestrator\', '\Microsoft\Windows\WaaSMedic\')) {
+        foreach ($t in @(Get-ScheduledTask -TaskPath $tp -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Disabled' })) {
+            try { Enable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null; Write-Log ('Включена задача ' + $t.TaskName) } catch {}
+        }
+    }
+
+    Add-History -Kind 'registry' -Name 'Восстановление Центра обновления: копия до изменений' -Detail (($found | ForEach-Object { $_.Text }) -join '; ') -Ref $dir
+
+    # 7. Кэш обновлений и запуск служб
+    [void](Invoke-RepairTool -Id 'wu')
+    foreach ($n2 in @('CryptSvc', 'BITS', 'wuauserv', 'UsoSvc')) {
+        try { Start-Service -Name $n2 -ErrorAction Stop } catch { Write-Log ('Служба ' + $n2 + ' не запускается: ' + $_.Exception.Message) 'warn'; if ($n2 -eq 'wuauserv') { $ok = $false } }
+    }
+    $uso = Join-Path $sys 'UsoClient.exe'
+    if (Test-Path -LiteralPath $uso) { try { Start-Process -FilePath $uso -ArgumentList 'StartScan' -WindowStyle Hidden; Write-Log 'Запущен поиск обновлений' } catch {} }
+    $left = @(Get-WuBlockers | Where-Object { $_.Kind -ne 'tasks' })
+    if ($left.Count) { Write-Log ('Осталось: ' + (($left | ForEach-Object { $_.Text }) -join '; ')) 'warn'; $ok = $false }
+    if ($ok) { Write-Log 'Центр обновления восстановлен. Перезагрузите компьютер и откройте Параметры → Обновление.' 'ok' }
+    return $ok
 }
 
 function Invoke-RepairTool {
@@ -138,6 +368,7 @@ function Invoke-RepairTool {
                 Write-Log ('Очередь печати очищена (заданий удалено: ' + $n + '), диспетчер печати перезапущен') 'ok'
             } catch { Write-Log ('Диспетчер печати: ' + $_.Exception.Message) 'warn'; $ok = $false }
         }
+        'wurestore' { $ok = Repair-WindowsUpdateBlocks }
         'sound' {
             # 1. Службы: сначала AudioEndpointBuilder, от неё зависит Windows Audio.
             foreach ($n in @('AudioEndpointBuilder', 'Audiosrv')) {
@@ -285,11 +516,14 @@ function Get-RepairDiagnosis {
                     else { & $mk 'time' 'Время' $how 'ok' ('Расхождение ' + [int]$diff + ' сек - норма') }
                 }
                 'wu' {
-                    $how = 'службы обновления, ошибки установки за 2 недели'
+                    $how = 'службы, политики, hosts, брандмауэр, ошибки установки'
                     $svc = Get-Service -Name wuauserv -ErrorAction SilentlyContinue
+                    $blk = @(Get-WuBlockers)
+                    $cut = @($blk | Where-Object { $_.Kind -eq 'files' })
                     $fails = @()
                     try { $fails = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 20; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 50 -ErrorAction Stop) } catch {}
-                    if ($svc -and $svc.StartType -eq 'Disabled') { & $mk 'wu' 'Центр обновления' $how 'bad' 'Служба обновления отключена - не приходят обновления безопасности' 'wu' }
+                    if ($cut.Count) { & $mk 'wu' 'Центр обновления' $how 'bad' ('Вырезан вместе с файлами (' + (($cut | ForEach-Object { $_.Text }) -join ', ') + '): нужна переустановка «поверх» с флешки с сохранением файлов') }
+                    elseif ($blk.Count) { & $mk 'wu' 'Центр обновления' $how 'bad' ('Обновления вырезаны: ' + (($blk | Select-Object -First 3 | ForEach-Object { $_.Text }) -join ', ') + $(if ($blk.Count -gt 3) { ' и ещё ' + ($blk.Count - 3) } else { '' })) 'wurestore' }
                     elseif ($fails.Count -ge 3) { & $mk 'wu' 'Центр обновления' $how 'bad' ('Обновления не ставятся: ' + $fails.Count + ' ошибок за 2 недели') 'wu' }
                     else { & $mk 'wu' 'Центр обновления' $how 'ok' 'В порядке' }
                 }
@@ -630,6 +864,7 @@ function Start-Repair {
     $t = @(Get-RepairTools | Where-Object { $_.Id -eq $Id })[0]
     if ($Id -eq 'net' -and -not (Show-Confirm -Message 'Сбросить сетевые настройки? Пропадут ручные настройки IP, VPN-адаптеры может понадобиться переустановить. После сброса нужна перезагрузка.' -Warning)) { return }
     if ($Id -eq 'icons' -and -not (Show-Confirm -Message 'Проводник и панель задач перезапустятся на пару секунд. Продолжить?')) { return }
+    if ($Id -eq 'wurestore' -and -not (Show-Confirm -Message ("Вернуть Центр обновления Windows?`n`nБудут сняты политики и блокировки, которые его выключают, возвращены службы и сброшен кэш обновлений. Перед этим - точка восстановления и копия реестра (откат в «Истории»). После - перезагрузка.") -Warning)) { return }
     Start-BgTask -Name $t.Title -Vars @{ Id = $Id } -Script { Invoke-RepairTool -Id $Id } | Out-Null
 }
 
