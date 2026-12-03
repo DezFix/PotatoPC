@@ -285,6 +285,66 @@ function Remove-FolderSafe {
     return -not (Test-Path -LiteralPath $Path)
 }
 
+function Get-RobocopyErrors {
+    # Файлы, которые robocopy не смог скопировать: @{ Code; Path }. Строки вида
+    # «2026/12/03 14:14:14 ERROR 32 (0x00000020) Copying File C:\...» печатаются и с /NFL.
+    param([string]$Output)
+    $seen = @{}
+    $out = @()
+    foreach ($l in @($Output -split "`r?`n")) {
+        if ($l -notmatch '(ERROR|ОШИБКА|ПОМИЛКА)\s+(\d+)\s+\(0x[0-9A-Fa-f]+\)\s+(.*)$') { continue }
+        $code = [int]$Matches[2]; $rest = $Matches[3]
+        $path = if ($rest -match '([A-Za-z]:\\.*|\\\\.*)$') { $Matches[1].Trim() } else { $rest.Trim() }
+        if ($seen[$path]) { continue }
+        $seen[$path] = $true
+        $out += @{ Code = $code; Path = $path }
+    }
+    return $out
+}
+
+function Test-ProfileFileIgnorable {
+    # Кэш и временные файлы: если их не удалось скопировать, профиль от этого не пострадает.
+    param([string]$Path)
+    $p = $Path.ToLowerInvariant()
+    foreach ($s in @('\appdata\local\temp\', '\inetcache\', '\cache\', '\cache2\', '\code cache\', '\gpucache\', '\crashdumps\',
+                     '\appdata\local\microsoft\windows\webcache\', '\appdata\local\microsoft\windows\explorer\', '\appdata\local\microsoft\windows\wer\',
+                     '\appdata\local\d3dscache\', '\appdata\local\connecteddevicesplatform\')) {
+        if ($p.Contains($s)) { return $true }
+    }
+    return ($p -match '\.(etl|tmp)$')
+}
+
+function New-VolumeSnapshot {
+    # Теневая копия диска (как у точек восстановления): в ней можно прочитать файлы,
+    # которые держит Windows, - например, реестр пользователя, оставшийся открытым после выхода.
+    # Возвращает @{ Id; Link } - Link это папка-ссылка на корень снимка.
+    param([Parameter(Mandatory)][string]$Volume)
+    $vol = $Volume.TrimEnd('\') + '\'
+    $r = Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = $vol; Context = 'ClientAccessible' } -ErrorAction Stop
+    if ([int]$r.ReturnValue -ne 0) { throw ('служба теневого копирования вернула код ' + $r.ReturnValue) }
+    $id = [string]$r.ShadowID
+    $sc = Get-CimInstance Win32_ShadowCopy -Filter ("ID='" + $id + "'") -ErrorAction Stop
+    $pd = if ($env:ProgramData) { $env:ProgramData } else { $env:TEMP }
+    $base = Join-Path $pd 'PotatoPC'
+    if (-not (Test-Path -LiteralPath $base)) { New-Item -ItemType Directory -Path $base -Force | Out-Null }
+    $link = Join-Path $base ('snap-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $mk = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c mklink /D "' + $link + '" ' + [string]$sc.DeviceObject + '\') -TimeoutSec 30 -Quiet
+    if (-not (Test-Path -LiteralPath $link)) {
+        try { $sc | Remove-CimInstance -ErrorAction Stop } catch {}
+        throw ('не открылся снимок: ' + $mk.Output.Trim())
+    }
+    return @{ Id = $id; Link = $link }
+}
+
+function Remove-VolumeSnapshot {
+    param($Snap)
+    if (-not $Snap) { return }
+    # rmdir без /s удаляет только саму ссылку.
+    if ($Snap.Link) { [void](Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c rmdir "' + $Snap.Link + '"') -TimeoutSec 30 -Quiet) }
+    try { Get-CimInstance Win32_ShadowCopy -Filter ("ID='" + $Snap.Id + "'") -ErrorAction Stop | Remove-CimInstance -ErrorAction Stop }
+    catch { Write-Log ('Снимок диска не удалился: ' + $_.Exception.Message) 'warn' }
+}
+
 function Move-UserProfile {
     <#
       Фон. Переносит профиль пользователя на диск $Drive (буква). Пользователь
@@ -329,15 +389,42 @@ function Move-UserProfile {
     Write-Log ('Переносим ' + $old + ' → ' + $dst + ' (' + (Format-Size $need) + ')')
     Set-JobProgress -1 ('Копируем файлы на диск ' + $Drive + ':…')
     $rc = Join-Path $env:WINDIR 'System32\robocopy.exe'
-    $rcArgs = '"' + $old + '" "' + $dst + '" /E /COPY:DATSO /DCOPY:DAT /B /XJD /SL /R:1 /W:1 /NP /NFL /NDL /NJH /MT:8 /XD "' + (Join-Path $old 'AppData\Local\Temp') + '"'
-    $r = Invoke-ProcessLive -FilePath $rc -Arguments $rcArgs -TimeoutSec 21600 -Quiet
-    if ($r.Cancelled -or $r.TimedOut -or $r.Code -lt 0 -or $r.Code -ge 8 -or -not (Test-Path -LiteralPath (Join-Path $dst 'NTUSER.DAT'))) {
+    $mkArgs = { param($s) '"' + $s + '" "' + $dst + '" /E /COPY:DATSO /DCOPY:DAT /B /XJD /SL /R:1 /W:1 /NP /NFL /NDL /NJH /MT:8 /XD "' + (Join-Path $s 'AppData\Local\Temp') + '"' }
+    $r = Invoke-ProcessLive -FilePath $rc -Arguments (& $mkArgs $old) -TimeoutSec 21600 -Quiet
+    $errs = @(Get-RobocopyErrors $r.Output)
+    $snapRoot = ''
+    if (-not $r.Cancelled -and -not $r.TimedOut -and $r.Code -ge 8 -and $old -match '^[A-Za-z]:\\') {
+        # После выхода пользователя Windows нередко держит открытыми его реестр (NTUSER.DAT,
+        # UsrClass.dat) и пару служебных файлов. Обычное копирование их не берёт - добираем
+        # из теневой копии диска. Уже скопированное robocopy пропустит.
+        Write-Log ('Занято файлов: ' + $errs.Count + ' - копируем их из снимка диска') 'warn'
+        Set-JobProgress -1 'Часть файлов занята Windows - берём их из снимка диска…'
+        $snap = $null
+        try {
+            $snap = New-VolumeSnapshot $old.Substring(0, 2)
+            $snapRoot = $snap.Link
+            $r = Invoke-ProcessLive -FilePath $rc -Arguments (& $mkArgs ($snap.Link + $old.Substring(2))) -TimeoutSec 21600 -Quiet
+            $errs = @(Get-RobocopyErrors $r.Output)
+        } catch { Write-Log ('Снимок диска не создан: ' + $_.Exception.Message) 'warn' }
+        finally { Remove-VolumeSnapshot $snap }
+    }
+    $bad = @($errs | Where-Object { -not (Test-ProfileFileIgnorable $_.Path) })
+    $copyFailed = $r.Cancelled -or $r.TimedOut -or $r.Code -lt 0 -or ($r.Code -ge 8 -and ($bad.Count -gt 0 -or $errs.Count -eq 0))
+    if ($copyFailed -or -not (Test-Path -LiteralPath (Join-Path $dst 'NTUSER.DAT'))) {
         Write-Log ('robocopy: код ' + $r.Code) 'warn'
-        foreach ($l in @(($r.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 6)) { Write-Log ('   ' + $l.Trim()) 'warn' }
+        $show = if ($bad.Count) { $bad } else { $errs }
+        foreach ($e in @($show | Select-Object -First 15)) {
+            $p = [string]$e.Path
+            if ($snapRoot -and $p.StartsWith($snapRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $p = $old.Substring(0, 2) + $p.Substring($snapRoot.Length) }
+            Write-Log ('   не скопирован (ошибка ' + $e.Code + '): ' + $p) 'warn'
+        }
+        if ($show.Count -gt 15) { Write-Log ('   …и ещё ' + ($show.Count - 15)) 'warn' }
+        if (-not $show.Count) { foreach ($l in @(($r.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 6)) { Write-Log ('   ' + $l.Trim()) 'warn' } }
         [void](Remove-FolderSafe $dst)
         $res.Message = if ($r.Cancelled) { 'Перенос остановлен - всё осталось как было' } else { 'Не все файлы скопировались - перенос отменён, всё осталось как было' }
         return $res
     }
+    if ($errs.Count) { Write-Log ('Не скопирован кэш и временные файлы (' + $errs.Count + ') - это не страшно') 'warn' }
     Set-JobProgress -1 'Восстанавливаем ссылки и права…'
     [void](Copy-ProfileJunctions -Src $old -Dst $dst)
     Set-ProfileRootAcl -Path $dst -Sid $Sid
@@ -394,7 +481,7 @@ function New-ProfileMoveBootScript {
     $dir = $Dir
     $fns = @('Write-Log', 'Set-JobProgress', 'Test-JobCancel', 'Add-History', 'Format-Size', 'Stop-ProcessTree', 'Invoke-ProcessLive',
              'Get-ProfileStatePath', 'Get-ProfileState', 'Save-ProfileState', 'Add-ProfileMoveRecord', 'Get-UniquePath',
-             'Get-FolderBytes', 'Copy-ProfileJunctions', 'Set-ProfileRootAcl', 'Remove-FolderSafe', 'Move-UserProfile')
+             'Get-FolderBytes', 'Get-RobocopyErrors', 'Test-ProfileFileIgnorable', 'New-VolumeSnapshot', 'Remove-VolumeSnapshot', 'Copy-ProfileJunctions', 'Set-ProfileRootAcl', 'Remove-FolderSafe', 'Move-UserProfile')
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine('# PotatoPC: перенос профиля при загрузке Windows. Удаляется сам после запуска.')
     [void]$sb.AppendLine('$ErrorActionPreference = ''Continue''')
