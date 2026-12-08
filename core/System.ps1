@@ -341,6 +341,81 @@ function Get-QuickJunkBytes {
     return $sum
 }
 
+function Get-CpuPlanMax {
+    # «Максимальное состояние процессора» в текущем плане питания: @{ Ac; Dc } в процентах.
+    # Вывод powercfg переведён на язык системы, поэтому берём только hex-числа: последние два - от сети и от батареи.
+    $r = @{ Ac = 100; Dc = 100 }
+    try {
+        $hex = @([regex]::Matches(((powercfg /q SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 2>$null) -join "`n"), '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt32($_.Groups[1].Value, 16) })
+        if ($hex.Count -ge 2) { $r.Ac = $hex[$hex.Count - 2]; $r.Dc = $hex[$hex.Count - 1] }
+    } catch {}
+    return $r
+}
+
+function Set-CpuPlanMax100 {
+    # Возвращает 100% максимальной скорости процессора в текущем плане питания (от сети и от батареи).
+    powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 2>$null | Out-Null
+    powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100 2>$null | Out-Null
+    powercfg /setactive SCHEME_CURRENT 2>$null | Out-Null
+}
+
+function Get-BatteryHealth {
+    # Износ батареи: сколько ёмкости осталось от новой. $null - батареи нет.
+    $b = $null
+    try { $b = @(Get-CimInstance Win32_Battery -ErrorAction Stop) | Select-Object -First 1 } catch {}
+    if (-not $b) { return $null }
+    # BatteryStatus 2 = питание от сети; 1 = разряжается.
+    $r = @{ Charge = [int]$b.EstimatedChargeRemaining; OnAc = ([int]$b.BatteryStatus -ne 1); Design = 0.0; Full = 0.0; Cycles = 0; HealthPct = -1 }
+    try {
+        $r.Design = [double](@(Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop)[0].DesignedCapacity)
+        $r.Full = [double](@(Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop)[0].FullChargedCapacity)
+        try { $r.Cycles = [int](@(Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount -ErrorAction Stop)[0].CycleCount) } catch {}
+    } catch {}
+    if ($r.Design -le 0 -or $r.Full -le 0) {
+        # Запасной путь: отчёт о батарее Windows в XML.
+        $x = Join-Path $env:TEMP ('potato-battery-' + [guid]::NewGuid().ToString('N') + '.xml')
+        try {
+            powercfg /batteryreport /xml /output $x 2>$null | Out-Null
+            if (Test-Path -LiteralPath $x) {
+                [xml]$doc = Get-Content -LiteralPath $x -Raw -Encoding UTF8
+                $bat = @($doc.BatteryReport.Batteries.Battery)[0]
+                if ($bat) { $r.Design = [double]$bat.DesignCapacity; $r.Full = [double]$bat.FullChargeCapacity; $r.Cycles = [int]$bat.CycleCount }
+            }
+        } catch {} finally { Remove-Item -LiteralPath $x -Force -ErrorAction SilentlyContinue }
+    }
+    if ($r.Design -gt 0 -and $r.Full -gt 0) { $r.HealthPct = [int][Math]::Min(100, [Math]::Round(100 * $r.Full / $r.Design)) }
+    return $r
+}
+
+function Get-CpuThrottle {
+    # Замер скорости процессора под короткой нагрузкой (~2 с на одном ядре).
+    # Простой процессор сам сбрасывает частоту - это нормально, поэтому без нагрузки мерить бессмысленно.
+    $r = @{ Ok = $false; NominalMHz = 0; LoadMHz = 0; Pct = 0; LimitPct = 100; Plan = (Get-CpuPlanMax); OnAc = $true }
+    $ps = $null
+    try {
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript('$e = [DateTime]::Now.AddMilliseconds(1800); $x = 0; while ([DateTime]::Now -lt $e) { $x++ }')
+        $h = $ps.BeginInvoke()
+        Start-Sleep -Milliseconds 600
+        [void](Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -ErrorAction Stop)
+        Start-Sleep -Milliseconds 700
+        $cores = @(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -ErrorAction Stop | Where-Object { $_.Name -notlike '*_Total' })
+        [void]$ps.EndInvoke($h)
+        if ($cores.Count -gt 0) {
+            # ProcessorFrequency - номинальная частота; реальная = номинальная × % производительности.
+            $r.NominalMHz = [int](($cores | Measure-Object ProcessorFrequency -Maximum).Maximum)
+            $r.Pct = [int](($cores | Measure-Object PercentProcessorPerformance -Maximum).Maximum)
+            $r.LimitPct = [int](($cores | Measure-Object PercentPerformanceLimit -Minimum).Minimum)
+            $r.LoadMHz = [int]($r.NominalMHz * $r.Pct / 100)
+            $r.Ok = ($r.NominalMHz -gt 0 -and $r.Pct -gt 0)
+        }
+    } catch {} finally { if ($ps) { $ps.Dispose() } }
+    try { $b = @(Get-CimInstance Win32_Battery -ErrorAction Stop) | Select-Object -First 1; if ($b) { $r.OnAc = ([int]$b.BatteryStatus -ne 1) } } catch {}
+    return $r
+}
+
+function Format-GHz($MHz) { return ('{0:0.00} ГГц' -f ($MHz / 1000.0)) }
+
 function Get-HealthChecks {
     param($Summary, $StartupItems = $null)
     $c = New-Object System.Collections.ArrayList
@@ -394,6 +469,34 @@ function Get-HealthChecks {
     }
     if ($Summary.Uptime -gt 5 * 86400) { Add-Check 'speed' 'warn' ('Без перезагрузки ' + (Format-Duration $Summary.Uptime)) 'Перезагрузка освободит память' '' 10 }
     if (Test-PendingReboot) { Add-Check 'speed' 'warn' 'Ожидается перезагрузка' 'Windows ждёт перезагрузки, чтобы закончить обновление' '' 10 }
+    # Процессор и батарея: что не даёт процессору работать на полной скорости.
+    $bat = Get-BatteryHealth
+    $cpu = Get-CpuThrottle
+    if ($cpu.Ok) {
+        $planMax = if ($cpu.OnAc) { $cpu.Plan.Ac } else { $cpu.Plan.Dc }
+        $speed = (Format-GHz $cpu.LoadMHz) + ' из ' + (Format-GHz $cpu.NominalMHz)
+        if ($cpu.Pct -lt 60) {
+            if ($planMax -lt 100 -and $cpu.Pct -le $planMax + 15) {
+                Add-Check 'speed' 'bad' ('Процессор зажат: ' + $speed) ('Ограничивает план питания Windows (максимум ' + $planMax + '%)') 'cpumax' 30
+            } else {
+                $why = if ($bat -and $bat.HealthPct -ge 0 -and $bat.HealthPct -lt 40) { 'скорее всего из-за изношенной батареи' }
+                       elseif ($Summary.IsLaptop -and -not $bat) { 'батарея не определяется - без неё ноутбук держит процессор на минимуме' }
+                       elseif ($Summary.IsLaptop) { 'из-за батареи, неподходящей зарядки или перегрева' }
+                       else { 'из-за перегрева или слабого блока питания' }
+                Add-Check 'speed' 'bad' ('Процессор зажат: ' + $speed) ('Ограничивает ' + $(if ($Summary.IsLaptop) { 'сам ноутбук (BIOS)' } else { 'материнская плата (BIOS)' }) + ', не Windows: ' + $why) '' 30
+            }
+        } elseif ($planMax -lt 100) {
+            Add-Check 'speed' 'warn' ('План питания ограничивает процессор до ' + $planMax + '%') 'Процессор не может разогнаться до полной скорости' 'cpumax' 20
+        } else {
+            Add-Check 'speed' 'ok' ('Процессор на полной скорости: ' + (Format-GHz $cpu.LoadMHz)) '' '' 30
+        }
+    }
+    if ($bat -and $bat.HealthPct -ge 0) {
+        $det = 'Держит ' + [int]($bat.Full / 1000) + ' из ' + [int]($bat.Design / 1000) + ' Вт·ч' + $(if ($bat.Cycles -gt 0) { ', циклов: ' + $bat.Cycles } else { '' })
+        if ($bat.HealthPct -lt 40) { Add-Check 'speed' 'bad' ('Батарея изношена: осталось ' + $bat.HealthPct + '% ёмкости') ($det + '. Пора заменить') '' 10 }
+        elseif ($bat.HealthPct -lt 70) { Add-Check 'speed' 'warn' ('Батарея устала: осталось ' + $bat.HealthPct + '% ёмкости') $det '' 10 }
+        else { Add-Check 'speed' 'ok' ('Батарея в порядке: ' + $bat.HealthPct + '% ёмкости') $det '' 10 }
+    }
     # Чистота
     $junk = Get-QuickJunkBytes
     $level = if ($junk -gt 3GB) { 'bad' } elseif ($junk -gt 500MB) { 'warn' } else { 'ok' }

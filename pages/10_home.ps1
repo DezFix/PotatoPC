@@ -177,6 +177,7 @@ function Set-HomeData {
         if ($c.Level -ne 'ok' -and $c.Fix) {
             $fix = New-Button -Text 'Исправить' -Kind Ghost -Tag $c.Fix -OnClick {
                 $f = [string]$this.Tag
+                if ($f -eq 'cpumax') { Set-CpuPlanMax100; Write-Log 'План питания: максимальная скорость процессора возвращена на 100%' 'ok'; Update-HomeData -Force; return }
                 if ($f -like 'tweaks:*') { Show-Page -Id 'tweaks' -Arg @{ Category = $f.Substring(7) } } else { Show-Page -Id $f }
             }
         }
