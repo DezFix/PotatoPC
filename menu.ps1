@@ -84,10 +84,36 @@ if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
     }
 } else {
     # Link run: fresh archive into a temp folder + SHA256SUMS check.
-    $dl = Join-Path $env:TEMP ('PotatoPC-run-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    # TEMP can be an 8.3 short path (C:\Users\1353~1\... for a non-Latin user name) that does not
+    # exist when short names are off on the drive. Take the first temp folder that really works,
+    # by its long name, and point TEMP/TMP of this process there - the app uses $env:TEMP too.
+    $tmpBase = $null
+    $cands = @($env:TEMP, $env:TMP, [System.IO.Path]::GetTempPath())
+    if ($env:LOCALAPPDATA) { $cands += (Join-Path $env:LOCALAPPDATA 'Temp') }
+    if ($env:USERPROFILE) { $cands += (Join-Path $env:USERPROFILE 'AppData\Local\Temp') }
+    if ($env:SystemRoot) { $cands += (Join-Path $env:SystemRoot 'Temp') }
+    $own = $null
+    if ($env:ProgramData) { $own = Join-Path $env:ProgramData 'PotatoPC\temp'; $cands += $own }
+    foreach ($c in $cands) {
+        if (-not $c) { continue }
+        try {
+            # Only existing folders: creating a missing short path would make a folder named "1353~1".
+            if ($c -ne $own -and -not [System.IO.Directory]::Exists($c)) { continue }
+            $di = [System.IO.Directory]::CreateDirectory($c.TrimEnd('\'))
+            $probe = Join-Path $di.FullName ('potatopc-' + [guid]::NewGuid().ToString('N') + '.tmp')
+            [System.IO.File]::WriteAllText($probe, 'ok')
+            [System.IO.File]::Delete($probe)
+            $long = (Get-Item -LiteralPath $di.FullName -Force -ErrorAction Stop).FullName
+            $tmpBase = $long.TrimEnd('\')
+            break
+        } catch {}
+    }
+    if (-not $tmpBase) { $tmpBase = $env:TEMP }
+    $env:TEMP = $tmpBase; $env:TMP = $tmpBase
+    $dl = Join-Path $tmpBase ('PotatoPC-run-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $zip = Join-Path $dl 'repo.zip'
     try {
-        New-Item -ItemType Directory -Path $dl -Force -ErrorAction Stop | Out-Null
+        [void][System.IO.Directory]::CreateDirectory($dl)
         Write-Host (T '\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u044e PotatoPC...') -ForegroundColor Cyan
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri ($RemoteZipUrl + '?nocache=' + [guid]::NewGuid().ToString('N')) -OutFile $zip -UseBasicParsing -TimeoutSec 90 -ErrorAction Stop
