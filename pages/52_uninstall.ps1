@@ -172,7 +172,7 @@ function Find-ProgramLeftovers {
     $pub = ([string]$P.Publisher -replace '(?i),?\s*(inc|llc|ltd|gmbh|corp(oration)?|co|s\.?a\.?|limited)\.?$', '').Trim(' ', '.', ',')
     if ($name.Length -lt 3) { return @() }
     $add = { param($Type, $Path, $Checked, $Why) if (-not ($out | Where-Object { $_.Path -eq $Path })) { [void]$out.Add(@{ Type = $Type; Path = $Path; Checked = $Checked; Why = $Why }) } }
-    $protected = @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE, (Join-Path $env:LOCALAPPDATA 'Programs'), (Join-Path $env:ProgramFiles 'Common Files'), (Join-Path ${env:ProgramFiles(x86)} 'Common Files')) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\').ToLowerInvariant() }
+    $protected = @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE, (Join-Path $env:LOCALAPPDATA 'Programs'), (Join-Path $env:ProgramFiles 'Common Files'), $(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'Common Files' })) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\').ToLowerInvariant() }
     $skipNames = @('microsoft', 'windows', 'common files', 'microsoft shared', 'windowsapps', 'packages', 'temp', 'programs', 'google', 'mozilla', 'intel', 'nvidia', 'amd', 'realtek', 'package cache')
     $isSafeDir = {
         param($d)
@@ -251,7 +251,8 @@ function Remove-ProgramLeftovers {
                     if (-not (Test-Path -LiteralPath $bk)) { New-Item -ItemType Directory -Path $bk -Force -ErrorAction Stop | Out-Null }
                     $native = (Convert-Path -LiteralPath $it.Path) -replace '^HKEY_LOCAL_MACHINE', 'HKLM' -replace '^HKEY_CURRENT_USER', 'HKCU'
                     $file = Join-Path $bk (($native -replace '[\\: ]', '_') + '.reg')
-                    & reg.exe export $native $file /y | Out-Null
+                    $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('export "' + $native + '" "' + $file + '" /y') -TimeoutSec 60 -Quiet
+                    if ($r.Code -ne 0) { throw 'копия реестра не сохранилась, ключ оставлен' }
                     Remove-Item -LiteralPath $it.Path -Recurse -Force -ErrorAction Stop
                 }
                 default {

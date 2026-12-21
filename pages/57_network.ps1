@@ -313,8 +313,8 @@ function Invoke-NetFix {
         'renew' {
             $ipc = Join-Path $env:WINDIR 'System32\ipconfig.exe'
             Write-Log 'Отпускаю адрес и прошу новый у роутера...'
-            [void](Invoke-ProcessLive -FilePath $ipc -Arguments '/release' -TimeoutSec 60 -Quiet)
-            $r = Invoke-ProcessLive -FilePath $ipc -Arguments '/renew' -TimeoutSec 90 -Quiet
+            [void](Invoke-ProcessLive -FilePath $ipc -Arguments '/release' -TimeoutSec 60 -NoCancel -Quiet)
+            $r = Invoke-ProcessLive -FilePath $ipc -Arguments '/renew' -TimeoutSec 90 -NoCancel -Quiet
             Write-Log $(if ($r.Code -eq 0) { 'Адрес получен заново' } else { 'Роутер не ответил на запрос адреса' }) $(if ($r.Code -eq 0) { 'ok' } else { 'warn' })
             Start-Sleep -Seconds 2
         }
@@ -344,8 +344,8 @@ function Invoke-NetFix {
         }
         'winsock' {
             $ns = Join-Path $env:WINDIR 'System32\netsh.exe'
-            [void](Invoke-ProcessLive -FilePath $ns -Arguments 'winsock reset' -TimeoutSec 60)
-            [void](Invoke-ProcessLive -FilePath $ns -Arguments 'int ip reset' -TimeoutSec 60)
+            [void](Invoke-ProcessLive -FilePath $ns -Arguments 'winsock reset' -TimeoutSec 60 -NoCancel)
+            [void](Invoke-ProcessLive -FilePath $ns -Arguments 'int ip reset' -TimeoutSec 60 -NoCancel)
             Write-Log 'Winsock и TCP/IP сброшены - нужна перезагрузка' 'warn'
         }
         'dns' {

@@ -44,7 +44,8 @@ function Get-ProblemDevices {
             $out += [pscustomobject]@{ Id = [string]$d.PNPDeviceID; Name = [string]$d.Name; Class = [string]$d.PNPClass; Code = $code }
         }
     } catch {}
-    return , $out
+    # Без запятой: вызывать как @(Get-ProblemDevices), иначе пустой список в конвейере выглядит как одно устройство.
+    return $out
 }
 
 function Restart-PnpDeviceSafe {
@@ -171,7 +172,7 @@ function Repair-WindowsUpdateBlocks {
         $ps = $k -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
         if (-not (Test-Path -LiteralPath $ps)) { continue }
         $n++
-        [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'reg.exe') -Arguments ('export "' + $k + '" "' + (Join-Path $dir ($n.ToString('000') + '.reg')) + '" /y') -TimeoutSec 60 -Quiet)
+        [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'reg.exe') -Arguments ('export "' + $k + '" "' + (Join-Path $dir ($n.ToString('000') + '.reg')) + '" /y') -TimeoutSec 60 -NoCancel -Quiet)
     }
     $hosts = Join-Path $sys 'drivers\etc\hosts'
     if (Test-Path -LiteralPath $hosts) { Copy-Item -LiteralPath $hosts -Destination (Join-Path $dir 'hosts.bak') -Force -ErrorAction SilentlyContinue }
@@ -309,12 +310,12 @@ function Invoke-RepairTool {
             if ($r.Code -eq 0) { Write-Log 'Ошибок файловой системы не найдено' 'ok' } else { Write-Log 'Найдены ошибки. Нажмите «Исправить диск при перезагрузке».' 'warn' }
         }
         'chkdskboot' {
-            $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'fsutil.exe') -Arguments ('dirty set ' + $env:SystemDrive) -TimeoutSec 60 -Encoding oem
+            $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'fsutil.exe') -Arguments ('dirty set ' + $env:SystemDrive) -TimeoutSec 60 -NoCancel -Encoding oem
             $ok = ($r.Code -eq 0)
             if ($ok) { Write-Log 'Проверка с исправлением запланирована на следующую загрузку' 'ok' }
         }
         'net' {
-            foreach ($a in @('winsock reset', 'int ip reset', 'int ipv6 reset')) { [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'netsh.exe') -Arguments $a -TimeoutSec 120 -Encoding oem) }
+            foreach ($a in @('winsock reset', 'int ip reset', 'int ipv6 reset')) { [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'netsh.exe') -Arguments $a -TimeoutSec 120 -NoCancel -Encoding oem) }
             [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'ipconfig.exe') -Arguments '/flushdns' -TimeoutSec 60 -Encoding oem)
             Write-Log 'Сеть сброшена. Перезагрузите компьютер.' 'ok'
         }
@@ -329,7 +330,8 @@ function Invoke-RepairTool {
                 }
             }
             foreach ($s in $svcs) { Start-Service -Name $s -ErrorAction SilentlyContinue }
-            Write-Log 'Центр обновления сброшен. Старые папки с суффиксом .old можно удалить позже.' 'ok'
+            if ($ok) { Write-Log 'Центр обновления сброшен. Старые папки с суффиксом .old можно удалить позже.' 'ok' }
+            else { Write-Log 'Кэш обновлений сброшен не полностью: перезагрузите компьютер и повторите' 'warn' }
         }
         'icons' {
             Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
@@ -411,13 +413,13 @@ function Invoke-RepairTool {
             if ($ok) { Write-Log 'Звук проверен и починен' 'ok' }
         }
         'devices' {
-            $list = Get-ProblemDevices
+            $list = @(Get-ProblemDevices)
             if (-not $list.Count) { Write-Log 'Устройств с ошибками нет' 'ok' }
             foreach ($d in $list) {
                 if ($d.Code -eq 28) { Write-Log ('Нет драйвера: ' + $d.Name + ' - установите его на вкладке «Драйверы»') 'warn'; $ok = $false; continue }
                 if (-not (Restart-PnpDeviceSafe -InstanceId $d.Id -Name $d.Name)) { $ok = $false }
             }
-            $left = Get-ProblemDevices
+            $left = @(Get-ProblemDevices)
             if ($list.Count -and -not $left.Count) { Write-Log 'Все устройства работают' 'ok' }
             elseif ($left.Count) { Write-Log ('Остались с ошибкой: ' + (($left | ForEach-Object { $_.Name }) -join ', ')) 'warn'; $ok = $false }
         }
@@ -446,7 +448,8 @@ function Get-RepairDiagnosis {
     $areas = if ($Only.Count) { @($all | Where-Object { $Only -contains $_ }) } else { $all }
     $res = New-Object System.Collections.ArrayList
     $mk = { param($Area, $Title, $How, $Level, $Text, $Fix = '', $Page = '') [void]$res.Add(@{ Area = $Area; Title = $Title; How = $How; Level = $Level; Text = $Text; Fix = $Fix; Page = $Page }) }
-    $netOk = $false
+    # Перепроверка только части пунктов идёт без шага «Интернет» - тогда считаем, что он есть.
+    $netOk = $areas -notcontains 'net'
     $i = 0
     foreach ($a in $areas) {
         if (Test-JobCancel) { break }
@@ -1043,16 +1046,6 @@ function Switch-Maintenance {
 
 # --- Данные PotatoPC: папки, временные файлы, полное удаление ---
 
-function Get-FolderBytes {
-    param([string]$Path)
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return 0 }
-    $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    if ($i -and -not $i.PSIsContainer) { return [double]$i.Length }
-    $sum = 0.0
-    foreach ($f in @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue)) { $sum += $f.Length }
-    return $sum
-}
-
 function Test-ContainsAppRoot {
     # Папка - это папка программы или содержит её (её нельзя удалять, пока программа открыта).
     param([string]$Path)
@@ -1070,14 +1063,38 @@ function Get-PotatoTempItems {
         if (-not $IncludeCurrent -and (Test-ContainsAppRoot $d.FullName)) { continue }
         $out += $d.FullName
     }
-    return , $out
+    # Без запятой: вызывать как @(Get-PotatoTempItems).
+    return $out
+}
+
+function Clear-OldPotatoRuns {
+    # Фон, при старте. Каждый запуск по ссылке оставляет в TEMP свою копию программы -
+    # убираем копии старше трёх дней. $Lock (открытый файл in-use.lock) отмечает копию,
+    # из которой программа работает сейчас: чужую занятую копию не трогаем.
+    foreach ($t in @(Get-PotatoTempItems)) {
+        if ($t -eq $WorkFolder) { continue }
+        try {
+            if ((Get-Item -LiteralPath $t -Force -ErrorAction Stop).CreationTime -gt (Get-Date).AddDays(-3)) { continue }
+            $lock = Join-Path $t 'in-use.lock'
+            if (Test-Path -LiteralPath $lock) { [System.IO.File]::Delete($lock) }
+            Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction Stop
+        } catch {}
+    }
+}
+
+function Start-PotatoRunCleanup {
+    $run = Split-Path ([string]$AppRoot).TrimEnd('\') -Parent
+    if ((Split-Path $run -Leaf) -like 'PotatoPC-run-*') {
+        try { $script:RunLock = [System.IO.File]::Open((Join-Path $run 'in-use.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch {}
+    }
+    Start-BgTask -Name 'Старые копии PotatoPC' -Silent -Script { Clear-OldPotatoRuns } | Out-Null
 }
 
 function Update-PotatoDataSizes {
     $ui = $script:SvUi
     if (-not $ui -or -not $ui.DataSub) { return }
     Start-BgTask -Name 'Размер данных PotatoPC' -Silent -Script {
-        $tmp = Get-PotatoTempItems
+        $tmp = @(Get-PotatoTempItems)
         $tb = 0.0; foreach ($t in $tmp) { $tb += Get-FolderBytes $t }
         $data = Get-FolderBytes $DataRoot
         if (-not $PortableMode) { $data -= Get-FolderBytes $BackupFolder }
@@ -1097,7 +1114,7 @@ function Update-PotatoDataSizes {
 function Clear-PotatoTemp {
     Start-BgTask -Name 'Временные файлы PotatoPC' -Script {
         $n = 0; $busy = 0
-        foreach ($t in (Get-PotatoTempItems)) {
+        foreach ($t in @(Get-PotatoTempItems)) {
             if ($t -eq $WorkFolder) {
                 foreach ($c in @(Get-ChildItem -LiteralPath $t -Force -ErrorAction SilentlyContinue)) { try { Remove-Item -LiteralPath $c.FullName -Recurse -Force -ErrorAction Stop; $n++ } catch { $busy++ } }
             } else {

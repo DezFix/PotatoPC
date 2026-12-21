@@ -145,19 +145,16 @@ function Assert-InstallDestination {
         $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\','/')
         if ($full.Length -le 3) { throw 'Корень диска нельзя использовать как Dest.' }
         $forbidden = @(
-            [System.IO.Path]::GetFullPath($env:SystemRoot).TrimEnd('\','/'),
-            [System.IO.Path]::GetFullPath($env:ProgramFiles).TrimEnd('\','/'),
-            [System.IO.Path]::GetFullPath(${env:ProgramFiles(x86)}).TrimEnd('\','/'),
-            [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\','/'),
-            [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/')
-        ) | Where-Object { $_ }
+            # ProgramData тоже: каталог установки закрывается от обычных пользователей, а она нужна всем программам.
+            $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE, $env:TEMP, $env:ProgramData
+        ) | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetFullPath($_).TrimEnd('\','/') }
         foreach ($root in $forbidden) {
             if ($full.Equals($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Указана системная папка: ' + $full }
         }
         $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/')
         if ($full.Equals($tempRoot, [System.StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($tempRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Dest не должен находиться в пользовательском TEMP: ' + $full }
         $programDataRoot = [System.IO.Path]::GetFullPath($env:ProgramData).TrimEnd('\','/')
-        if (-not ($full.Equals($programDataRoot, [System.StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($programDataRoot + '\', [System.StringComparison]::OrdinalIgnoreCase))) { throw 'Dest должен находиться в ProgramData: ' + $full }
+        if (-not $full.StartsWith($programDataRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Dest должен находиться в ProgramData: ' + $full }
         $probe = $full
         while (-not [string]::IsNullOrEmpty($probe)) {
             $existing = $null
@@ -186,8 +183,6 @@ function Set-InstallDirectoryAcl {
         $rights = [System.Security.AccessControl.FileSystemRights]::FullControl
         $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($systemSid, $rights, $inherit, $none, $allow)))
         $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($adminSid, $rights, $inherit, $none, $allow)))
-        $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($systemSid, $rights, [System.Security.AccessControl.InheritanceFlags]::None, $none, $allow)))
-        $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($adminSid, $rights, [System.Security.AccessControl.InheritanceFlags]::None, $none, $allow)))
         $acl.SetOwner($adminSid)
         Set-Acl -LiteralPath $Path -AclObject $acl
         return $true
@@ -227,20 +222,28 @@ function Set-InstallTreeAcl {
     } catch { return $false }
 }
 
+$me = New-Object System.Security.Principal.WindowsPrincipal ([System.Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $me.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Нужны права администратора: откройте PowerShell от имени администратора и повторите.' }
+
 if (-not $ZipUrl) { $ZipUrl = "https://github.com/$Repo/archive/refs/heads/$Ref.zip" }
 $Dest = Assert-InstallDestination -Path $Dest
 if (-not (Test-Path $Dest)) { New-Item -ItemType Directory -Path $Dest -Force | Out-Null }
 if (-not (Set-InstallDirectoryAcl -Path $Dest)) { throw 'Не удалось защитить каталог установки.' }
 $programDataRoot = [System.IO.Path]::GetFullPath($env:ProgramData).TrimEnd('\','/')
-if ($Dest.StartsWith($programDataRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
-    $installParent = Split-Path $Dest -Parent
+$installParent = Split-Path $Dest -Parent
+# Саму ProgramData не трогаем: закрыть её - значит сломать Windows и все программы.
+if ($installParent.StartsWith($programDataRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
     if (-not (Set-InstallDirectoryAcl -Path $installParent)) { throw 'Не удалось защитить родительский каталог установки.' }
 }
 $zipPath = Join-Path $Dest 'potatopc-dl.zip'
 $stagePath = Join-Path $Dest ('stage-' + [Guid]::NewGuid().ToString('N'))
 if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+# Распакованные копии прошлых запусков (если копия ещё открыта - останется).
+foreach ($old in @(Get-ChildItem -LiteralPath $Dest -Directory -Filter 'stage-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^stage-[0-9a-f]{32}$' -and $_.CreationTime -lt (Get-Date).AddDays(-3) })) {
+    Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue
+}
 if (-not (Test-Path $stagePath)) { New-Item -ItemType Directory -Path $stagePath -Force | Out-Null }
-if (-not (Set-InstallDirectoryAcl -Path $stagePath)) { throw 'Не удалось защилить staging-каталог.' }
+if (-not (Set-InstallDirectoryAcl -Path $stagePath)) { throw 'Не удалось защитить staging-каталог.' }
 
 Write-Host ("[*] Скачиваю: " + $ZipUrl)
 Invoke-WebRequest -Uri $ZipUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 120

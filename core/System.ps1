@@ -187,7 +187,10 @@ function Get-StartupItems {
         $pub = ''
         if ($path) { try { $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($path); $pub = [string]$vi.CompanyName; if ($vi.FileDescription -and $it.Kind -eq 'reg' -and $it.Name -match '^[\{\w-]{20,}') { $it.Name = [string]$vi.FileDescription } } catch {} }
         $it.Publisher = $pub
-        $hay = (($it.Name + ' ' + $it.Command + ' ' + $pub).ToLowerInvariant())
+        # Без папки пользователя: иначе имя вроде «Dell» в пути совпадёт со списком производителей.
+        $cmd = [string]$it.Command
+        if ($env:USERPROFILE) { $cmd = $cmd -replace [regex]::Escape($env:USERPROFILE), '' }
+        $hay = (($it.Name + ' ' + $cmd + ' ' + $pub).ToLowerInvariant())
         $never = $false; foreach ($w in $L.Never) { if ($hay.Contains($w)) { $never = $true; break } }
         $rec = $false; if (-not $never) { foreach ($w in $L.Recommend) { if ($hay.Contains($w)) { $rec = $true; break } } }
         $heavy = $false; foreach ($w in $L.Heavy) { if ($hay.Contains($w)) { $heavy = $true; break } }

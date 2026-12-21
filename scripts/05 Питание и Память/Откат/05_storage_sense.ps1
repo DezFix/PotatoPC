@@ -12,7 +12,7 @@ function Del-Prop($Path, $Name) {
 
 try {
     $p = "HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy"
-    foreach ($n in @("01","04","256")) { Del-Prop $p $n }
+    foreach ($n in @("01","04","256","2048")) { Del-Prop $p $n }
     Write-Output "[OK] Контроль памяти выключен."
     exit 0
 } catch {

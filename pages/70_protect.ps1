@@ -59,7 +59,7 @@ function Get-ChromiumExtName {
                 $f = Join-Path $Dir ('_locales\' + $loc + '\messages.json')
                 if (Test-Path -LiteralPath $f) {
                     $msg = Get-Content -LiteralPath $f -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-                    foreach ($p in $msg.PSObject.Properties) { if ($p.Name -ieq $key) { return [string]$p.Value.message } }
+                    foreach ($p in $msg.PSObject.Properties) { if ($p.Name -ieq $key) { return @{ Name = [string]$p.Value.message; Update = [string]$m.update_url } } }
                 }
             }
         }
@@ -113,7 +113,7 @@ function Get-BrowserReport {
                     # Нет файлов - это остаток в настройках, а не установленное расширение.
                     if (-not $ver -and $loc -ne 4) { continue }
                     $name = $id; $upd = ''
-                    if ($ver) { $nm = Get-ChromiumExtName -Dir $ver.FullName; if ($nm -is [hashtable]) { $name = $nm.Name; $upd = $nm.Update } elseif ($nm) { $name = [string]$nm } }
+                    if ($ver) { $nm = Get-ChromiumExtName -Dir $ver.FullName; if ($nm) { $name = $nm.Name; $upd = $nm.Update } }
                     if ($loc -eq 4 -and $e.path) { $name = [string]$e.path }
                     $fromStore = ([bool]$e.from_webstore) -or ($upd -match $storeUpdate)
                     $flag = ''
@@ -178,8 +178,9 @@ function Reset-BrowserPolicies {
         foreach ($k in (Get-BrowserPolicyKeys)) {
             $path = $hive + ':\' + $k
             if (-not (Test-Path -LiteralPath $path)) { continue }
-            $file = Join-Path $dir (($hive + '_' + $k) -replace '[\\ ]', '_') + '.reg'
-            & reg.exe export ($hive + '\' + $k) $file /y | Out-Null
+            $file = Join-Path $dir ((($hive + '_' + $k) -replace '[\\ ]', '_') + '.reg')
+            $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('export "' + $hive + '\' + $k + '" "' + $file + '" /y') -TimeoutSec 60 -Quiet
+            if ($r.Code -ne 0) { Write-Log ('Копия не сохранилась, политики не трогаю: ' + $hive + '\' + $k) 'warn'; continue }
             Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
             $n++
             Write-Log ('Удалены политики: ' + $hive + '\' + $k) 'ok'

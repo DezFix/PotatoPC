@@ -138,13 +138,6 @@ function Get-LookSpec {
     return $list
 }
 
-function Get-LookKeys {
-    param([int]$Os = 11, [int]$Build = 0)
-    $k = @()
-    foreach ($it in (Get-LookSpec -Os $Os -Build $Build)) { $k += $it.Keys }
-    return $k
-}
-
 function Get-LookLabels {
     param([int]$Os = 11, [int]$Build = 0)
     $l = @{}

@@ -28,7 +28,9 @@ Describe 'Файлы' {
         $bad | Should -BeNullOrEmpty
     }
     It 'все .ps1 в UTF-8 с BOM (иначе Windows PowerShell 5.1 ломает кириллицу)' {
-        $bad = foreach ($f in $AllPs1) {
+        # menu.ps1 запускается через irm|iex: он без BOM и только из ASCII.
+        @([System.IO.File]::ReadAllBytes((Join-Path $Root 'menu.ps1')) | Where-Object { $_ -gt 127 }).Count | Should -Be 0
+        $bad = foreach ($f in @($AllPs1 | Where-Object { $_.Name -ne 'menu.ps1' })) {
             $b = [System.IO.File]::ReadAllBytes($f.FullName)
             if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) { $f.Name }
         }
@@ -213,5 +215,56 @@ Describe 'Очистка' {
         $docs = Join-Path $env:USERPROFILE 'Documents'
         Test-CleanProtectedPath -Path (Join-Path $docs 'x.log') | Should -BeTrue
         Measure-CleanPaths -Resolved @(($docs + '|*.log')) | Should -Be 0
+    }
+}
+
+Describe 'Исправленные ошибки' {
+    BeforeAll {
+        . (Join-Path $CoreDir 'System.ps1')
+        foreach ($p in @('70_protect.ps1', '80_service.ps1', '35_registry.ps1')) { . (Join-Path $Root ('pages\' + $p)) }
+    }
+    It 'winget: единственное обновление не теряется' {
+        Mock Invoke-Winget { @{ Missing = $false; Output = "Name     Id           Version Available Source`n------------------------------------------`nMy App   Vendor.App   1.0     2.0       winget" } }
+        $r = Get-WingetUpgrades
+        $r.Count | Should -Be 1
+        $r[0].Id | Should -Be 'Vendor.App'
+        @(Search-Winget -Query 'x')[0].Count | Should -Be 1
+    }
+    It 'диагностика: без устройств с ошибкой список пуст, а не из одного пустого' {
+        Mock Get-CimInstance { }
+        @(Get-ProblemDevices | Where-Object { $_.Class -ne 'MEDIA' }).Count | Should -Be 0
+    }
+    It 'откат реестра возвращает все задачи, а не только единственную' {
+        $d = Join-Path $TestDrive 'reg'; New-Item -ItemType Directory -Path $d | Out-Null
+        foreach ($i in 1, 2) { [System.IO.File]::WriteAllText((Join-Path $d "task-$i.xml"), '<Task/>', [System.Text.Encoding]::Unicode) }
+        ConvertTo-Json -InputObject @(@{ Path = '\'; Name = 'a'; File = 'task-1.xml' }, @{ Path = '\'; Name = 'b'; File = 'task-2.xml' }) | Set-Content -LiteralPath (Join-Path $d 'tasks.json') -Encoding UTF8
+        Mock Register-ScheduledTask { }
+        Mock Add-History { }
+        Restore-RegistryBackup -Folder $d | Should -BeTrue
+        Should -Invoke Register-ScheduledTask -Times 2 -Exactly
+    }
+    It 'откаченный твик не считается применённым, повторно применённый - считается' {
+        $p = @($Plugins | Where-Object { $_.UndoId })[0]
+        $on = @{ Kind = 'plugin'; Result = 'ok'; Ref = $p.Id; Time = '1' }; $off = @{ Kind = 'plugin'; Result = 'ok'; Ref = $p.UndoId; Time = '2' }
+        Mock Get-History { @($off, $on) }
+        (Get-LastApplied).ContainsKey($p.Id) | Should -BeFalse
+        Mock Get-History { @($on, $off) }
+        (Get-LastApplied).ContainsKey($p.Id) | Should -BeTrue
+    }
+    It 'программа, которая печатает без остановки, останавливается по времени' {
+        $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments '/c for /l %i in () do @echo x' -TimeoutSec 5 -Quiet
+        $r.TimedOut | Should -BeTrue
+    }
+    It 'после «Остановить» обычная команда прерывается, а уборка (-NoCancel) доводится до конца' {
+        $Job = @{ Cancel = $true; ChildPid = 0 }
+        $cmd = Join-Path $env:WINDIR 'System32\cmd.exe'
+        (Invoke-ProcessLive -FilePath $cmd -Arguments '/c ping -n 3 127.0.0.1' -Quiet).Cancelled | Should -BeTrue
+        $r = Invoke-ProcessLive -FilePath $cmd -Arguments '/c ping -n 2 127.0.0.1' -Quiet -NoCancel
+        $r.Cancelled | Should -BeFalse
+        $r.Code | Should -Be 0
+    }
+    It 'одна функция не объявлена в двух файлах core и pages' {
+        $names = foreach ($f in @(Get-ChildItem -Path (Join-Path $Root 'core'), (Join-Path $Root 'pages') -Filter '*.ps1')) { foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '(?m)^function ([\w-]+)')) { $m.Groups[1].Value } }
+        @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }) | Should -BeNullOrEmpty
     }
 }

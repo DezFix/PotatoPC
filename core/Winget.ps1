@@ -80,7 +80,8 @@ function Get-WingetUpgrades {
     $r = Invoke-Winget -Arguments 'upgrade --include-unknown' -TimeoutSec 180 -Quiet
     if ($r.Missing) { return $null }
     $out = @()
-    foreach ($cells in (ConvertFrom-WingetTable -Text $r.Output)) {
+    # @() обязательно: единственная строка таблицы иначе разворачивается в отдельные ячейки.
+    foreach ($cells in @(ConvertFrom-WingetTable -Text $r.Output)) {
         if ($cells.Count -lt 4) { continue }
         $id = $cells[1]
         if ($id -notmatch '\.' -or $id -match '\s') { continue }
@@ -112,7 +113,8 @@ function Search-Winget {
     $r = Invoke-Winget -Arguments ('search "' + $q + '" --source winget') -TimeoutSec 120 -Quiet
     if ($r.Missing) { return $null }
     $out = @()
-    foreach ($cells in (ConvertFrom-WingetTable -Text $r.Output)) {
+    # @() обязательно: единственная строка таблицы иначе разворачивается в отдельные ячейки.
+    foreach ($cells in @(ConvertFrom-WingetTable -Text $r.Output)) {
         if ($cells.Count -lt 3) { continue }
         if ($cells[1] -notmatch '\.' -or $cells[1] -match '\s') { continue }
         $out += @{ Name = $cells[0]; Id = $cells[1]; Version = $cells[2] }

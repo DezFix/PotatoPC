@@ -9,8 +9,11 @@
 $ErrorActionPreference = "Stop"
 try {
     Write-Output "[*] Запускаю DISM-чистку (долго, жди)..."
+    # DISM пишет ошибки в stderr: при 'Stop' это оборвало бы скрипт раньше проверки кода.
+    $ErrorActionPreference = "Continue"
     $out = & dism /Online /Cleanup-Image /StartComponentCleanup 2>&1
     $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
     $text = ($out | Out-String)
     # DISM отдаёт прогресс через CR без LF: в лог улетала одна строка в
     # несколько килобайт. Разбиваем на нормальные строки.

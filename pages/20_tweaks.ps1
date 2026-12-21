@@ -260,6 +260,7 @@ function Start-TweakApply {
 function Start-TweakUndo {
     # -CatNum: откатить весь раздел; -Id: откатить один твик.
     param([string]$CatNum = '', [string]$Id = '')
+    if ($script:TwUi.Running) { Show-Info -Message 'Дождитесь, пока закончатся текущие изменения.' -Title 'Откат'; return }
     if ($Id) {
         $u = Get-UndoPlugin -Id $Id
         if (-not $u) { return }
@@ -273,7 +274,10 @@ function Start-TweakUndo {
         $msg = 'Вернуть настройки раздела «' + $cat + '» к заводским?' + "`n`n" + (($undo | ForEach-Object { '  • ' + $_.Name }) -join "`n")
     }
     if (-not (Show-Confirm -Message $msg -Title 'Откат' -Warning)) { return }
+    $script:TwUi.Running = $true
+    Update-TweakSelection
     Start-BgTask -Name ('Откат: ' + $cat) -Vars @{ U = $undo } -Script { Invoke-PluginBatch -Plugins $U -RestorePoint $false -Title 'Откат' } -OnDone {
+        $script:TwUi.Running = $false
         Initialize-TweakList
         Update-TweakStates
     } | Out-Null

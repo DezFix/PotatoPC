@@ -180,6 +180,7 @@ function Get-FolderBytes {
     # Размер папки. robocopy /L считает быстро и не спотыкается о права и длинные пути.
     param([string]$Path)
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return 0.0 }
+    if ([System.IO.File]::Exists($Path)) { return [double](New-Object System.IO.FileInfo $Path).Length }
     $rc = Join-Path $env:WINDIR 'System32\robocopy.exe'
     $nul = Join-Path $env:TEMP ('potatopc-size-' + [guid]::NewGuid().ToString('N'))
     $r = Invoke-ProcessLive -FilePath $rc -Arguments ('"' + $Path.TrimEnd('\') + '" "' + $nul + '" /L /E /XJ /BYTES /NFL /NDL /NJH /NP /R:0 /W:0') -TimeoutSec 1800 -Quiet
@@ -249,16 +250,16 @@ function Copy-ProfileJunctions {
                 if ((Test-Path -LiteralPath $link) -or -not (Test-Path -LiteralPath (Split-Path $link -Parent))) { continue }
                 # mklink не требует, чтобы цель существовала; icacls /L и attrib /L работают
                 # с самой ссылкой, а не с папкой, куда она ведёт.
-                $mk = Invoke-ProcessLive -FilePath $cmd -Arguments ('/d /c mklink /J "' + $link + '" "' + $target + '"') -TimeoutSec 30 -Quiet
+                $mk = Invoke-ProcessLive -FilePath $cmd -Arguments ('/d /c mklink /J "' + $link + '" "' + $target + '"') -TimeoutSec 30 -Quiet -NoCancel
                 if (-not (Test-Path -LiteralPath $link)) { throw $mk.Output.Trim() }
                 # Стандартные ссылки закрыты от просмотра (запрет «Все: содержимое папки»),
                 # иначе программы резервного копирования ходят по кругу.
-                $acl = Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $c.FullName + '" /L') -TimeoutSec 30 -Quiet
-                if ($acl.Output -match '\(DENY\)') { [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $link + '" /deny *S-1-1-0:(RD) /L /Q') -TimeoutSec 30 -Quiet) }
+                $acl = Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $c.FullName + '" /L') -TimeoutSec 30 -Quiet -NoCancel
+                if ($acl.Output -match '\(DENY\)') { [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $link + '" /deny *S-1-1-0:(RD) /L /Q') -TimeoutSec 30 -Quiet -NoCancel) }
                 $flags = @()
                 if (($c.Attributes -band [System.IO.FileAttributes]::Hidden) -ne 0) { $flags += '+H' }
                 if (($c.Attributes -band [System.IO.FileAttributes]::System) -ne 0) { $flags += '+S' }
-                if ($flags.Count) { [void](Invoke-ProcessLive -FilePath $at -Arguments (($flags -join ' ') + ' "' + $link + '" /L') -TimeoutSec 30 -Quiet) }
+                if ($flags.Count) { [void](Invoke-ProcessLive -FilePath $at -Arguments (($flags -join ' ') + ' "' + $link + '" /L') -TimeoutSec 30 -Quiet -NoCancel) }
                 $n++
             } catch { Write-Log ('Ссылка не создана: ' + $c.FullName + ' - ' + $_.Exception.Message) 'warn' }
         }
@@ -272,16 +273,16 @@ function Set-ProfileRootAcl {
     param([string]$Path, [string]$Sid)
     $ic = Join-Path $env:WINDIR 'System32\icacls.exe'
     $a = '"' + $Path + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *' + $Sid + ':(OI)(CI)F /Q'
-    $r = Invoke-ProcessLive -FilePath $ic -Arguments $a -TimeoutSec 120 -Quiet
+    $r = Invoke-ProcessLive -FilePath $ic -Arguments $a -TimeoutSec 120 -Quiet -NoCancel
     if ($r.Code -ne 0) { Write-Log ('Права на папку профиля выставлены не полностью: ' + $r.Output.Trim()) 'warn' }
-    $r2 = Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $Path + '" /setowner *' + $Sid + ' /Q') -TimeoutSec 120 -Quiet
+    $r2 = Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $Path + '" /setowner *' + $Sid + ' /Q') -TimeoutSec 120 -Quiet -NoCancel
 }
 
 function Remove-FolderSafe {
     # rd /s /q не заходит внутрь точек соединения - в отличие от Remove-Item в PowerShell 5.1.
     param([string]$Path)
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $true }
-    [void](Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c rd /s /q "' + $Path + '"') -TimeoutSec 3600 -Quiet)
+    [void](Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c rd /s /q "' + $Path + '"') -TimeoutSec 3600 -Quiet -NoCancel)
     return -not (Test-Path -LiteralPath $Path)
 }
 
@@ -340,7 +341,7 @@ function Remove-VolumeSnapshot {
     param($Snap)
     if (-not $Snap) { return }
     # rmdir без /s удаляет только саму ссылку.
-    if ($Snap.Link) { [void](Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c rmdir "' + $Snap.Link + '"') -TimeoutSec 30 -Quiet) }
+    if ($Snap.Link) { [void](Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c rmdir "' + $Snap.Link + '"') -TimeoutSec 30 -Quiet -NoCancel) }
     try { Get-CimInstance Win32_ShadowCopy -Filter ("ID='" + $Snap.Id + "'") -ErrorAction Stop | Remove-CimInstance -ErrorAction Stop }
     catch { Write-Log ('Снимок диска не удалился: ' + $_.Exception.Message) 'warn' }
 }
@@ -869,10 +870,12 @@ function Restore-OldProfileItems {
             $src = Join-Path $Source $rel
             $dst = Join-Path $target $rel
             if (-not (Test-Path -LiteralPath $src)) { continue }
+            $keep = ''
             try {
                 if ($it.Strategy -eq 'replace' -and (Test-Path -LiteralPath $dst)) {
-                    $keep = Get-UniquePath -Path ($dst + '.new-' + $stamp)
-                    [System.IO.Directory]::Move($dst, $keep)
+                    $to = Get-UniquePath -Path ($dst + '.new-' + $stamp)
+                    [System.IO.Directory]::Move($dst, $to)
+                    $keep = $to
                     Write-Log ('Текущие данные «' + $it.Title + '» сохранены рядом: ' + (Split-Path $keep -Leaf))
                 }
                 if ($Mode -eq 'move' -and $same) {
@@ -888,14 +891,17 @@ function Restore-OldProfileItems {
                 $touched += $dst
                 $res.Done++
                 Write-Log ('Возвращено: ' + $it.Title) 'ok'
-            } catch { $res.Failed++; Write-Log ('Не получилось вернуть «' + $it.Title + '»: ' + $_.Exception.Message) 'warn' }
+            } catch {
+                # Ничего не перенеслось - возвращаем текущие данные программы на место.
+                if ($keep -and -not (Test-Path -LiteralPath $dst)) { try { [System.IO.Directory]::Move($keep, $dst) } catch {} }
+                $res.Failed++; Write-Log ('Не получилось вернуть «' + $it.Title + '»: ' + $_.Exception.Message) 'warn' }
         }
     }
     # Права: перенесённое наследует права нового профиля, владелец - новая учётка.
     Set-JobProgress -1 'Выдаём права новой учётной записи…'
     foreach ($t in ($touched | Select-Object -Unique)) {
-        [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /reset /T /C /Q') -TimeoutSec 7200 -Quiet)
-        [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /setowner *' + $TargetSid + ' /T /C /Q') -TimeoutSec 7200 -Quiet)
+        [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /reset /T /C /Q') -TimeoutSec 7200 -Quiet -NoCancel)
+        [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /setowner *' + $TargetSid + ' /T /C /Q') -TimeoutSec 7200 -Quiet -NoCancel)
     }
     Hide-OldProfile -Path $Source
     $res.Ok = ($res.Done -gt 0 -and $res.Failed -eq 0)

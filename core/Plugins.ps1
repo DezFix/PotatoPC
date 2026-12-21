@@ -180,11 +180,16 @@ function Get-PluginStates {
 }
 
 function Get-LastApplied {
-    # Последний успешный запуск каждого плагина по журналу истории.
-    $map = @{}
+    # Последний успешный запуск каждого плагина по журналу истории (он идёт от новых к старым).
+    # Если после запуска твик откатили - он не применён.
+    $undoOf = @{}
+    foreach ($p in @(Get-Plugins)) { if ($p.UndoId) { $undoOf[$p.UndoId] = $p.Id } }
+    $map = @{}; $undone = @{}
     foreach ($h in (Get-History -Last 2000)) {
         if ($h.Kind -ne 'plugin' -or $h.Result -ne 'ok' -or -not $h.Ref) { continue }
-        if (-not $map.ContainsKey($h.Ref)) { $map[$h.Ref] = $h.Time }
+        $ref = [string]$h.Ref
+        if ($undoOf.ContainsKey($ref)) { $undone[$undoOf[$ref]] = $true }
+        if (-not $map.ContainsKey($ref) -and -not $undone.ContainsKey($ref)) { $map[$ref] = $h.Time }
     }
     return $map
 }

@@ -12,6 +12,7 @@ function Del-Prop($Path, $Name) {
 
 try {
     Del-Prop "HKLM:\SOFTWARE\Policies\Microsoft\Dsh" "AllowNewsAndInterests"
+    Del-Prop "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds" "EnableFeeds"
     # TaskbarDa на Windows 11 защищён от записи - если не вышло, кнопку
     # можно вернуть в Параметры > Персонализация > Панель задач.
     try { Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "TaskbarDa" } catch {}

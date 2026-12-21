@@ -215,6 +215,7 @@ $script:Window.Add_Loaded({
     Write-Log ((T '\u041f\u0430\u043f\u043a\u0430 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044f: ') + $AppRoot)
     $start = if ($script:Pages.Contains('home')) { 'home' } else { @($script:Pages.Keys)[0] }
     Show-Page -Id $start
+    if (Get-Command Start-PotatoRunCleanup -ErrorAction SilentlyContinue) { try { Start-PotatoRunCleanup } catch {} }
 })
 
 [void]$script:Window.ShowDialog()

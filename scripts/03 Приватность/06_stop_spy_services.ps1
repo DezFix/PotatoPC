@@ -1,4 +1,4 @@
-﻿# NAME: Остановить службы телеметрии (5 шт.)
+﻿# NAME: Остановить службы телеметрии
 # DESC: Стоп + Startup=Disabled для DiagTrack, dmwappushservice, DiagnosticsHub. DcpSvc - в Manual (иначе сломается «Передача рядом»). Есть откат
 # TAGS: 1
 # ICON: 🔇

@@ -324,20 +324,22 @@ function Restore-RegistryBackup {
     if (-not (Test-Path -LiteralPath $Folder)) { Write-Log ('Папка копии не найдена: ' + $Folder) 'err'; return $false }
     $ok = $true
     foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Filter '*.reg' -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('import "' + $f.FullName + '"') -TimeoutSec 60 -Quiet
+        $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('import "' + $f.FullName + '"') -TimeoutSec 60 -NoCancel -Quiet
         if ($r.Code -eq 0) { Write-Log ('Восстановлено: ' + $f.Name) } else { $ok = $false; Write-Log ('Не восстановлено: ' + $f.Name) 'warn' }
     }
     $tj = Join-Path $Folder 'tasks.json'
     if (Test-Path -LiteralPath $tj) {
         try {
-            foreach ($t in @(Get-Content -LiteralPath $tj -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop)) {
+            # Без @(): PowerShell 5.1 отдаёт массив из JSON одним объектом, и @() вложил бы его ещё раз.
+            $saved = Get-Content -LiteralPath $tj -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            foreach ($t in $saved) {
                 try {
                     $xml = [System.IO.File]::ReadAllText((Join-Path $Folder $t.File))
                     Register-ScheduledTask -Xml $xml -TaskName $t.Name -TaskPath $t.Path -Force -ErrorAction Stop | Out-Null
                     Write-Log ('Задача возвращена: ' + $t.Name)
                 } catch { $ok = $false; Write-Log ('Задача не возвращена: ' + $t.Name + ' - ' + $_.Exception.Message) 'warn' }
             }
-        } catch {}
+        } catch { $ok = $false; Write-Log ('Список задач не прочитан: ' + $_.Exception.Message) 'warn' }
     }
     Add-History -Kind 'registry' -Name 'Откат исправлений реестра' -Result $(if ($ok) { 'ok' } else { 'fail' }) -Ref $Folder
     Write-Log $(if ($ok) { 'Откат выполнен' } else { 'Откат выполнен частично' }) $(if ($ok) { 'ok' } else { 'warn' })

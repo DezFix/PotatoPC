@@ -30,7 +30,10 @@ try {
     if ($data -and -not [bool]$data.Automatic -and @($data.Entries).Count -gt 0) {
         if ([bool]$cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $false } -ErrorAction Stop }
         foreach ($pf in (& $mine)) { Remove-CimInstance -InputObject $pf -ErrorAction SilentlyContinue }
+        # Файлы подкачки на других дисках твик не менял - они остались, создавать их заново нельзя.
+        $have = @(Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
         foreach ($e in @($data.Entries)) {
+            if ($have -contains [string]$e.Name) { continue }
             New-CimInstance -ClassName Win32_PageFileSetting -ErrorAction Stop -Property @{ Name = [string]$e.Name; InitialSize = [uint32]$e.InitialSize; MaximumSize = [uint32]$e.MaximumSize } | Out-Null
         }
         Write-Output "[*] Ручные размеры возвращены по снимку."

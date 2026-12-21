@@ -105,6 +105,7 @@ function Start-BgTask {
         [switch]$Silent
     )
     $job = [hashtable]::Synchronized(@{ Name = $Name; Cancel = $false; Progress = -1.0; Status = ''; Context = $Context; Started = Get-Date; Silent = [bool]$Silent; ChildPid = 0 })
+    $rs = $null; $ps = $null
     try {
         $rs = [runspacefactory]::CreateRunspace((Get-BgInitialState))
         $rs.ApartmentState = 'STA'
@@ -127,6 +128,8 @@ function Start-BgTask {
         [void]$script:BgJobs.Add(@{ PS = $ps; RS = $rs; Handle = $handle; OnDone = $OnDone; Job = $job })
         if (-not $Silent) { Update-BusyIndicator }
     } catch {
+        if ($ps) { try { $ps.Dispose() } catch {} }
+        if ($rs) { try { $rs.Dispose() } catch {} }
         Write-Log ("Не удалось запустить задачу «" + $Name + "»: " + $_.Exception.Message) 'err'
         if ($OnDone) { try { & $OnDone $null $_ $job } catch {} }
     }
@@ -191,6 +194,7 @@ function Stop-ProcessTree {
 function Invoke-ProcessLive {
     <#
       Запускает внешнюю программу, построчно передаёт её вывод в журнал.
+      -NoCancel: уборка и шаги, которые нельзя бросать на середине, - «Остановить» их не прерывает.
       Encoding: utf8 | oem | unicode. Возвращает @{ Code; Output; TimedOut; Cancelled }.
     #>
     param(
@@ -199,6 +203,7 @@ function Invoke-ProcessLive {
         [int]$TimeoutSec = 600,
         [string]$Encoding = 'oem',
         [switch]$Quiet,
+        [switch]$NoCancel,
         [string]$Prefix = '   '
     )
     $res = @{ Code = -1; Output = ''; TimedOut = $false; Cancelled = $false }
@@ -227,11 +232,14 @@ function Invoke-ProcessLive {
     $p = $null
     try {
         $p = [System.Diagnostics.Process]::Start($psi)
-        try { if ($Job) { $Job.ChildPid = $p.Id } } catch {}
+        try { if ($Job -and -not $NoCancel) { $Job.ChildPid = $p.Id } } catch {}
         $errTask = $p.StandardError.ReadToEndAsync()
         $deadline = (Get-Date).AddSeconds([Math]::Max(5, $TimeoutSec))
         $lineTask = $p.StandardOutput.ReadLineAsync()
         while ($true) {
+            # Проверяем каждый раз, а не только в паузах: программа может печатать без остановки.
+            if (-not $NoCancel -and (Test-JobCancel)) { $res.Cancelled = $true; Stop-ProcessTree -TargetPid $p.Id; break }
+            if ((Get-Date) -gt $deadline) { $res.TimedOut = $true; Stop-ProcessTree -TargetPid $p.Id; break }
             if ($lineTask.Wait(250)) {
                 $line = $lineTask.Result
                 if ($null -eq $line) { break }
@@ -242,10 +250,7 @@ function Invoke-ProcessLive {
                     if (-not $Quiet) { Write-Log ($Prefix + $clean.Trim()) }
                 }
                 $lineTask = $p.StandardOutput.ReadLineAsync()
-                continue
             }
-            if (Test-JobCancel) { $res.Cancelled = $true; Stop-ProcessTree -TargetPid $p.Id; break }
-            if ((Get-Date) -gt $deadline) { $res.TimedOut = $true; Stop-ProcessTree -TargetPid $p.Id; break }
         }
         if (-not $res.TimedOut -and -not $res.Cancelled) { [void]$p.WaitForExit(15000) }
         try { if ($errTask.Wait(3000)) {
@@ -253,6 +258,8 @@ function Invoke-ProcessLive {
             foreach ($l in ($e -split "`r?`n")) { if ($l.Trim()) { [void]$sb.AppendLine($l); if (-not $Quiet) { Write-Log ($Prefix + $l.Trim()) 'warn' } } }
         } } catch {}
         try { if ($p.HasExited) { $res.Code = $p.ExitCode } } catch {}
+        # «Остановить» сразу убивает процесс: вывод кончается раньше, чем цикл заметит отмену.
+        if (-not $NoCancel -and $res.Code -ne 0 -and (Test-JobCancel)) { $res.Cancelled = $true }
     } catch {
         [void]$sb.AppendLine($_.Exception.Message)
         if (-not $Quiet) { Write-Log ("Не удалось запустить " + $FilePath + ": " + $_.Exception.Message) 'err' }
