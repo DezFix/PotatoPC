@@ -633,7 +633,9 @@ function Update-NewUserDrives {
     }
     $best = Select-BestProfileDrive -Drives $ok -NeedBytes 0
     if (-not $best) { $best = [string]$ok[0].Letter }
-    $pick = if ($ui.NewDrive) { $ui.NewDrive } else { $best }
+    # Выбранный раньше диск могли отключить - тогда берём лучший из оставшихся.
+    $still = @($ui.Scan.Drives | Where-Object { $_.Suitable -and $_.Letter -eq $ui.NewDrive }).Count -gt 0
+    $pick = if ($ui.NewDrive -and ($still -or $ui.NewDrive -eq ($env:SystemDrive).TrimEnd(':'))) { $ui.NewDrive } else { $best }
     $show = @($ok | Where-Object { $_.Letter -eq $best -or $_.Letter -eq $pick })
     foreach ($dr in $show) {
         $r = New-UsRadio -Title ('Диск ' + $dr.Letter + ':') -Sub ('Файлы останутся, даже если переустановить Windows · ' + (Format-Size $dr.Free) + ' свободно') -Group 'newdrive' -Checked ($dr.Letter -eq $pick) -Tag $dr.Letter -Badge $(if ($dr.Letter -eq $best) { 'рекомендуем' } else { '' })
@@ -1743,10 +1745,14 @@ function New-UserFromForm {
                 try { [void](New-UserProfileNow -Sid $Sid -Name $N) } catch { return @{ Ok = $false; Message = $_.Exception.Message } }
                 return (Move-UserProfile -Sid $Sid -Drive $D)
             } -OnDone {
-                param($r)
-                if ($r -and -not $r.Ok) { Write-Log ('Папка пользователя осталась на системном диске: ' + $r.Message) 'warn' }
+                param($r, $err, $job)
+                if (-not $r -or -not $r.Ok) {
+                    $why = if ($r) { [string]$r.Message } else { [string]$err }
+                    Write-Log ('Папка пользователя осталась на системном диске: ' + $why) 'warn'
+                    Show-Info ('Пользователь «' + $job.Context + '» создан, но его папка осталась на системном диске:' + "`n" + $why + "`n`n" + 'Перенести её можно кнопкой в списке пользователей.') -Icon 'Warning'
+                }
                 Update-UsersPage
-            } | Out-Null
+            } -Context $name | Out-Null
         }
     } catch { $ui.NewErr.Text = $_.Exception.Message }
     Update-UsersPage
