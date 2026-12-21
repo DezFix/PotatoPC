@@ -1262,8 +1262,7 @@ function ConvertFrom-Tracert {
         $in = @($hops | Where-Object { $_.Kind -eq $def[0] })
         if (-not $in.Count) { continue }
         $g = @{ Kind = $def[0]; Title = $def[1]; Icon = $def[2]; Ms = $in[-1].Ms }
-        $g.Sub = if ($def[0] -eq 'target') { [string]$in[-1].Ms + ' мс' } elseif ($in.Count -gt 1) { [string]$in.Count + ' узла' } else { $in[0].Ip }
-        if ($def[0] -eq 'net' -and $in.Count -ge 5) { $g.Sub = [string]$in.Count + ' узлов' }
+        $g.Sub = if ($def[0] -eq 'target') { [string]$in[-1].Ms + ' мс' } elseif ($in.Count -ge 5) { [string]$in.Count + ' узлов' } elseif ($in.Count -gt 1) { [string]$in.Count + ' узла' } else { $in[0].Ip }
         $groups += $g
     }
     if (-not $reached) { $groups += @{ Kind = 'nope'; Title = $Target; Sub = 'не ответил'; Ms = -1; Icon = 'globe' } }

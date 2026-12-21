@@ -28,6 +28,19 @@ function Get-RelScore {
     return [int][Math]::Min(100, [Math]::Round(100 * [Math]::Pow($Value / $Ref, $Pow)))
 }
 
+function Find-SmartKey {
+    # Имя диска («Samsung SSD 860 EVO 500GB») -> запись WMI («SCSI\Disk&Ven_Samsung&Prod_SSD_860_EVO_500G\...»).
+    # Берём самое длинное совпадение: у двух дисков одной марки начало имени одинаковое.
+    param([string]$Name, [string[]]$Keys)
+    $n = ($Name -replace '\s+', '_').ToUpperInvariant()
+    for ($len = $n.Length; $len -ge [Math]::Min(8, $n.Length) -and $len -gt 0; $len--) {
+        $part = $n.Substring(0, $len)
+        $hit = @($Keys | Where-Object { ($_ -replace '\s+', '_' -replace '(?i)&Prod', '').ToUpperInvariant().Contains($part) })
+        if ($hit.Count) { return [string]$hit[0] }
+    }
+    return ''
+}
+
 function Get-DiskSmart {
     # SMART через WMI (root\wmi) + счётчики надёжности Storage.
     $out = @()
@@ -51,11 +64,12 @@ function Get-DiskSmart {
     foreach ($pd in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
         $rc = $null
         try { $rc = $pd | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
-        $key = $null
-        $prod = ([string]$pd.FriendlyName -replace '\s+', '_').ToUpperInvariant()
-        foreach ($k in $attrs.Keys) { if ($k.ToUpperInvariant().Contains($prod.Substring(0, [Math]::Min(10, $prod.Length)))) { $key = $k; break } }
+        $key = Find-SmartKey -Name ([string]$pd.FriendlyName) -Keys @($attrs.Keys)
         if (-not $key -and $attrs.Count -eq 1) { $key = @($attrs.Keys)[0] }
         $a = if ($key) { $attrs[$key] } else { @{} }
+        # Часть производителей кладёт в старшие байты служебные данные: само число секторов - младшие 16 бит, часы - младшие 24.
+        if ($null -ne $a[5]) { $a[5] = [long]$a[5] -band 0xFFFF }
+        if ($null -ne $a[9]) { $a[9] = [long]$a[9] -band 0xFFFFFF }
         $out += @{
             Name = [string]$pd.FriendlyName; Media = [string]$pd.MediaType; Bus = [string]$pd.BusType; Size = [double]$pd.Size
             Health = [string]$pd.HealthStatus; Predict = $(if ($key -and $pred.ContainsKey($key)) { $pred[$key] } else { $false })
@@ -159,6 +173,9 @@ function Invoke-PcTest {
     $smart = @(Get-DiskSmart)
     $sys = $sum.Disk
     $diskScore = [int](0.5 * (Get-RelScore $d[1] $ref.DiskSeq 0.5) + 0.5 * (Get-RelScore $d[2] $ref.DiskRand 0.5))
+    # Скорость не измерена (мало места или ошибка) - ставим оценку по типу диска, а не ноль.
+    $noSpeed = ($d[1] -le 0)
+    if ($noSpeed) { $diskScore = if ($sys.Media -eq 'HDD') { 25 } else { 60 } }
     $hp = @()
     foreach ($s in $smart) {
         $bad = $false
@@ -170,6 +187,7 @@ function Invoke-PcTest {
         if ($bad) { $diskScore = [Math]::Min($diskScore, 20) }
     }
     $dText = 'Чтение ' + [int]$d[1] + ' МБ/с · запись ' + [int]$d[0] + ' МБ/с · случайное 4К: ' + [Math]::Round($d[2], 1) + ' МБ/с (' + [int]$d[3] + ' IOPS)'
+    if ($noSpeed) { $dText = 'Скорость не измерена (мало места на диске или ошибка) - оценка по типу диска' }
     $hText = if ($hp.Count) { $hp -join '; ' } else { 'SMART: ошибок нет' }
     $hours = @($smart | Where-Object { $_.Hours } | ForEach-Object { $_.Name + ': ' + $_.Hours + ' ч работы' })
     $R.Parts.disk = @{ Title = 'Диск'; Icon = 'disk'; Score = $diskScore; Hw = ($sys.Media + ' ' + (Format-Size $sys.Total) + $(if ($sys.Model) { ' · ' + $sys.Model } else { '' }))
@@ -229,8 +247,8 @@ function Get-MemoryDiagResult {
     try {
         $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-MemoryDiagnostics-Results' } -MaxEvents 1 -ErrorAction Stop
         $when = $e.TimeCreated.ToString('dd.MM.yyyy')
-        if ($e.Id -eq 1201) { return 'ошибок нет (' + $when + ')' }
-        if ($e.Id -eq 1202) { return 'найдены ошибки (' + $when + ')' }
+        if ($e.Id -in 1101, 1201) { return 'ошибок нет (' + $when + ')' }
+        if ($e.Id -in 1102, 1202) { return 'найдены ошибки (' + $when + ')' }
     } catch {}
     return $null
 }

@@ -677,7 +677,12 @@ function Test-SpaceDeleteBlocked {
     foreach ($x in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData, $env:PUBLIC, (Split-Path $env:PUBLIC -Parent), $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, (Split-Path $env:LOCALAPPDATA -Parent))) {
         if ($x) { $exact += $x.TrimEnd('\') }
     }
-    foreach ($x in $exact) { if ($p -ieq $x) { return 'это системная папка, удалять можно только её содержимое' } }
+    foreach ($x in $exact) {
+        if ($p -ieq $x) { return 'это системная папка, удалять можно только её содержимое' }
+        # Профиль может лежать на другом диске (D:\Users\Имя) - папку над ним удалять тоже нельзя.
+        if ($x.StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)) { return 'внутри лежит системная папка или папка пользователя' }
+    }
+    if ($p -match '(?i)^[A-Z]:\\Users$') { return 'здесь лежат папки пользователей' }
     # Корни чужих профилей и их AppData, стандартные папки пользователя (Документы, Загрузки...)
     if ($p -match '(?i)^[A-Z]:\\Users\\[^\\]+(\\AppData(\\(Local|Roaming|LocalLow))?)?$') { return 'это папка профиля, удалять можно только её содержимое' }
     if ($p -match '(?i)^[A-Z]:\\Users\\[^\\]+\\(Desktop|Documents|Downloads|Pictures|Videos|Music|Favorites|Links|Contacts|Saved Games|Searches|OneDrive|3D Objects)$') { return 'это стандартная папка пользователя, удалять можно только её содержимое' }
@@ -855,7 +860,8 @@ function Update-SpaceFolder {
     $ui.SpStatus.Text = 'Пересканирую ' + $n.Path + ' …'
     Start-BgTask -Name 'Пересканирование папки' -Silent -Context $Row -Vars @{ P = [string]$n.Path } -Script {
         if (-not (Test-Path -LiteralPath $P)) { return @{ Gone = $true } }
-        return @{ Gone = $false; Node = [PotatoDisk]::Scan($P) }
+        $n = [PotatoDisk]::Scan($P)
+        return @{ Gone = $false; Node = $n; Cancelled = [bool][PotatoDisk]::Cancel }
     } -OnDone {
         param($r, $err, $job)
         $ui = $script:CleanUi
@@ -864,6 +870,7 @@ function Update-SpaceFolder {
         $row = $job.Context
         if (-not $r) { return }
         if ($r.Gone) { Remove-SpaceRow -Row $row; return }
+        if ($r.Cancelled) { return }   # остановили на полпути - размеры неполные
         $t = $row.Tag
         $old = $t.Node
         $dS = [double]$r.Node.Size - [double]$old.Size

@@ -545,6 +545,13 @@ function Save-LookSnapshot {
     return $f
 }
 
+function Remove-LookValue {
+    # Нет значения - уже хорошо; есть, но не удаляется (нет прав) - это ошибка, молчать нельзя.
+    param([string]$Path, [string]$Name)
+    $k = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($k -and @($k.GetValueNames()) -contains $Name) { Remove-ItemProperty -LiteralPath $Path -Name $Name -Force -ErrorAction Stop }
+}
+
 function Invoke-LookOp {
     param($Op)
     if ($Op.File) {
@@ -563,7 +570,7 @@ function Invoke-LookOp {
         return
     }
     if ($Op.Del) {
-        if (Test-Path -LiteralPath $Op.P) { Remove-ItemProperty -LiteralPath $Op.P -Name $Op.N -Force -ErrorAction SilentlyContinue }
+        Remove-LookValue -Path $Op.P -Name $Op.N
         return
     }
     if (-not (Test-Path -LiteralPath $Op.P)) { New-Item -Path $Op.P -Force -ErrorAction Stop | Out-Null }
@@ -621,9 +628,7 @@ function Restore-LookSnapshot {
                 if ($t -eq 'Binary') { $v = [byte[]]@($r.V) } elseif ($t -eq 'DWord') { $v = [int]$r.V } elseif ($t -eq 'QWord') { $v = [long]$r.V }
                 if (-not (Test-Path -LiteralPath $r.P)) { New-Item -Path $r.P -Force | Out-Null }
                 New-ItemProperty -LiteralPath $r.P -Name $r.N -Value $v -PropertyType $t -Force -ErrorAction Stop | Out-Null
-            } elseif (Test-Path -LiteralPath $r.P) {
-                Remove-ItemProperty -LiteralPath $r.P -Name $r.N -Force -ErrorAction SilentlyContinue
-            }
+            } else { Remove-LookValue -Path $r.P -Name $r.N }
         } catch { $bad++; Write-Log ('Откат: ' + $r.P + ' ' + $r.N + ' - ' + $_.Exception.Message) 'warn' }
     }
     Update-LookShell -All
@@ -771,6 +776,10 @@ function Invoke-LookApplyUi {
         if ($r -and @($r.Ok).Count) {
             $ui.Bar.Text.Text = 'Применено: ' + @($r.Ok).Count + ' изм. Вернуть - «История и откаты».'
             $ui.Bar.Text.Foreground = Get-Brush 'Ok'
+        }
+        if ($r -and @($r.Fail).Count) {
+            $ui.Bar.Text.Text = 'Применено: ' + @($r.Ok).Count + ', не получилось: ' + @($r.Fail).Count + ' - подробности в журнале'
+            $ui.Bar.Text.Foreground = Get-Brush 'Warn'
         }
     } | Out-Null
 }

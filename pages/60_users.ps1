@@ -821,7 +821,9 @@ function Start-ProtectUser {
         param($r, $e)
         if ($r -and $r.Ok) {
             Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + $(if ($r.Old) { 'Старая папка ' + $r.Old + ' пока осталась. Когда убедитесь, что всё на месте, удалите её в меню «⋯».' } else { '' }))
-        } elseif ($r) {
+        } elseif (-not $r) {
+            Show-Info ('Перенос не выполнен.' + "`n`n" + [string]$e) -Icon 'Warning'
+        } else {
             Write-Log ('Перенос не выполнен: ' + $r.Message) 'warn'
             Show-Info ('Перенос не выполнен.' + "`n`n" + $r.Message) -Icon 'Warning'
         }
@@ -906,7 +908,15 @@ function Show-RestoreDialog {
         $run = $job.Context
         $msg = if ($r) { $r.Message } else { 'Не получилось: ' + $e }
         if ($r -and $r.Ok) { Write-Log ('Файлы возвращены: ' + $r.Target) 'ok' }
-        $q = $msg + "`n`n" + 'В старой папке ' + $run.Src.Path + ' осталось то, что вы не выбрали (и кэш браузеров). Удалить её?' + "`n`n" + '«Нет» - папка останется, её можно удалить позже вручную.'
+        if ($r -and $r.Failed -gt 0) {
+            # Удалить старую папку не предлагаем: в ней ещё лежит то, что не вернулось.
+            Show-Info ($msg + "`n`n" + 'Не вернувшиеся файлы остались в старой папке ' + $run.Src.Path + '. Подробности в журнале - закройте программы и попробуйте ещё раз.') -Icon 'Warning'
+            $script:UsUi.Sizes = @{}
+            Update-UsersPage
+            return
+        }
+        $rest = if ($run.Mode -eq 'copy') { ' лежат все прежние файлы - вы их скопировали.' } else { ' осталось то, что вы не выбрали (и кэш браузеров).' }
+        $q = $msg + "`n`n" + 'В старой папке ' + $run.Src.Path + $rest + ' Удалить её?' + "`n`n" + '«Нет» - папка останется, её можно удалить позже вручную.'
         if ($r -and $r.Done -gt 0 -and (Show-Confirm -Message $q -Title 'Готово' -Warning)) {
             Start-BgTask -Name 'Удаление старой папки' -Vars @{ P = $run.Src.Path } -Script { Remove-OldProfileCopy -Path $P } -OnDone { Update-UsersPage } | Out-Null
         } elseif (-not ($r -and $r.Done -gt 0)) { Show-Info $msg -Icon 'Warning' }
@@ -1442,41 +1452,46 @@ function Save-UserProps {
     $enable = if ($up.Enabled) { [bool]$up.Enabled.IsChecked } else { [bool]$u.Enabled }
     if (($type -ne 'admin' -or -not $enable) -and $u.IsAdmin -and (Test-LastAdmin $u)) { return 'Это последний администратор - без него нельзя будет управлять компьютером' }
 
+    # Что уже записалось, отмечаем в $u: после ошибки окно остаётся открытым, и «Сохранить» нажмут ещё раз.
     $ch = $up.Changes
     try {
         $ad = [ADSI]('WinNT://./' + $u.Name + ',user')
         if ($full -cne [string]$u.FullName -or $desc -cne [string]$u.Description) {
             $ad.Put('FullName', $full); $ad.Put('Description', $desc); $ad.SetInfo()
+            $u.FullName = $full; $u.Description = $desc
             $ch += 'имя и описание'
         }
-        if ($type -ne $u.Type) { Set-UserType -User $u -Type $type; $ch += ('тип: ' + (Get-UsTypeText $type)) }
+        if ($type -ne $u.Type) { Set-UserType -User $u -Type $type; $u.Type = $type; $u.IsAdmin = ($type -eq 'admin'); $ch += ('тип: ' + (Get-UsTypeText $type)) }
         foreach ($c in $up.GroupChecks) {
             $g = [string]$c.Tag; $was = ($u.GroupSids -contains $g)
-            if ($c.IsChecked -and -not $was) { Add-LocalGroupMember -SID $g -Member $sid -ErrorAction Stop; $ch += ('группа +' + [string]$c.Content.Text) }
-            elseif (-not $c.IsChecked -and $was) { Remove-LocalGroupMember -SID $g -Member $sid -ErrorAction Stop; $ch += ('группа -' + [string]$c.Content.Text) }
+            if ($c.IsChecked -and -not $was) { Add-LocalGroupMember -SID $g -Member $sid -ErrorAction Stop; $u.GroupSids = @($u.GroupSids) + $g; $ch += ('группа +' + [string]$c.Content.Text) }
+            elseif (-not $c.IsChecked -and $was) { Remove-LocalGroupMember -SID $g -Member $sid -ErrorAction Stop; $u.GroupSids = @($u.GroupSids | Where-Object { $_ -ne $g }); $ch += ('группа -' + [string]$c.Content.Text) }
         }
         if ($null -ne $pwd) {
             $sec = New-Object System.Security.SecureString
             foreach ($x in $pwd.ToCharArray()) { $sec.AppendChar($x) }
             Set-LocalUser -SID $sid -Password $sec -ErrorAction Stop
+            Sync-AutoLogonPassword -Name $u.Name -Password $pwd
             $ch += $(if ($pwd) { 'новый пароль' } else { 'пароль убран' })
         }
         if ($up.Never) {
-            if ([bool]$up.Never.IsChecked -ne [bool]$u.NeverExpires) { Set-LocalUser -SID $sid -PasswordNeverExpires ([bool]$up.Never.IsChecked) -ErrorAction Stop; $ch += $(if ($up.Never.IsChecked) { 'пароль бессрочный' } else { 'у пароля есть срок' }) }
-            if ([bool]$up.NoChange.IsChecked -eq [bool]$u.MayChange) { Set-LocalUser -SID $sid -UserMayChangePassword (-not $up.NoChange.IsChecked) -ErrorAction Stop; $ch += $(if ($up.NoChange.IsChecked) { 'сам пароль не меняет' } else { 'сам меняет пароль' }) }
+            if ([bool]$up.Never.IsChecked -ne [bool]$u.NeverExpires) { Set-LocalUser -SID $sid -PasswordNeverExpires ([bool]$up.Never.IsChecked) -ErrorAction Stop; $u.NeverExpires = [bool]$up.Never.IsChecked; $ch += $(if ($up.Never.IsChecked) { 'пароль бессрочный' } else { 'у пароля есть срок' }) }
+            if ([bool]$up.NoChange.IsChecked -eq [bool]$u.MayChange) { Set-LocalUser -SID $sid -UserMayChangePassword (-not $up.NoChange.IsChecked) -ErrorAction Stop; $u.MayChange = -not $up.NoChange.IsChecked; $ch += $(if ($up.NoChange.IsChecked) { 'сам пароль не меняет' } else { 'сам меняет пароль' }) }
             # После смены пароля Windows сбрасывает «сменить при входе» - ставим заново.
             if ([bool]$up.Must.IsChecked -ne [bool]$u.MustChange -or ($up.Must.IsChecked -and $null -ne $pwd)) {
                 $ad2 = [ADSI]('WinNT://./' + $u.Name + ',user')
                 $ad2.Put('PasswordExpired', $(if ($up.Must.IsChecked) { 1 } else { 0 })); $ad2.SetInfo()
+                $u.MustChange = [bool]$up.Must.IsChecked
                 $ch += $(if ($up.Must.IsChecked) { 'сменит пароль при входе' } else { 'без смены пароля при входе' })
             }
         }
         if ($enable -ne [bool]$u.Enabled) {
             if ($enable) { Enable-LocalUser -SID $sid -ErrorAction Stop; $ch += 'включён' } else { Disable-LocalUser -SID $sid -ErrorAction Stop; $ch += 'выключен' }
+            $u.Enabled = $enable
         }
         $oldExp = if ($u.AccountExpires) { [datetime]$u.AccountExpires } else { $null }
-        if ($exp -and (-not $oldExp -or $oldExp -ne $exp)) { Set-LocalUser -SID $sid -AccountExpires $exp -ErrorAction Stop; $ch += ('действует до ' + $exp.ToString('dd.MM.yyyy HH:mm')) }
-        elseif (-not $exp -and $oldExp) { Set-LocalUser -SID $sid -AccountNeverExpires -ErrorAction Stop; $ch += 'действует всегда' }
+        if ($exp -and (-not $oldExp -or $oldExp -ne $exp)) { Set-LocalUser -SID $sid -AccountExpires $exp -ErrorAction Stop; $u.AccountExpires = $exp; $ch += ('действует до ' + $exp.ToString('dd.MM.yyyy HH:mm')) }
+        elseif (-not $exp -and $oldExp) { Set-LocalUser -SID $sid -AccountNeverExpires -ErrorAction Stop; $u.AccountExpires = $null; $ch += 'действует всегда' }
         if ($hours -isnot [string]) {
             Set-UserLoginHours -Name $u.Name -Bytes $hours
             $ch += $(if ($null -eq $hours) { 'входить можно всегда' } else { 'время входа' })
@@ -1519,8 +1534,12 @@ function Set-UserType {
         }
     }
     foreach ($g in @($script:SidGuests, $script:SidUsers, $script:SidAdmins)) {
-        if (-not $want[$g] -and $in[$g]) { Remove-LocalGroupMember -SID $g -Member $u.Sid -ErrorAction Stop }
+        if (-not $want[$g] -and $in[$g]) {
+            try { Remove-LocalGroupMember -SID $g -Member $u.Sid -ErrorAction Stop } catch { if ($_.FullyQualifiedErrorId -notlike 'MemberNotFound*') { throw } }
+        }
     }
+    $rest = @($u.GroupSids | Where-Object { -not $want.ContainsKey([string]$_) })
+    $u.GroupSids = $rest + @($want.Keys | Where-Object { $want[$_] })
 }
 
 # ---------- Действия ----------
@@ -1530,6 +1549,15 @@ function Test-LastAdmin {
     $d = $script:UsUi.Data
     $others = @($d.Users | Where-Object { $_.IsAdmin -and $_.Enabled -and $_.Sid -ne $User.Sid })
     return ($others.Count -eq 0)
+}
+
+function Sync-AutoLogonPassword {
+    # Вход без пароля хранит пароль отдельно: после смены старый перестал бы пускать в Windows.
+    param([string]$Name, [string]$Password)
+    $wl = Get-ItemProperty -LiteralPath $script:WinlogonKey -ErrorAction SilentlyContinue
+    if (-not $wl -or [string]$wl.AutoAdminLogon -ne '1' -or [string]$wl.DefaultUserName -ine $Name) { return }
+    Set-ItemProperty -LiteralPath $script:WinlogonKey -Name 'DefaultPassword' -Value $Password -Type String -ErrorAction Stop
+    Write-Log 'Пароль для входа без пароля тоже обновлён'
 }
 
 function Invoke-UserAction {
@@ -1549,6 +1577,7 @@ function Invoke-UserAction {
                     $sec = New-Object System.Security.SecureString
                     foreach ($ch in $script:DlgP1.Password.ToCharArray()) { $sec.AppendChar($ch) }
                     Set-LocalUser -SID $script:DlgUser.Sid -Password $sec -ErrorAction Stop
+                    Sync-AutoLogonPassword -Name $script:DlgUser.Name -Password $script:DlgP1.Password
                     return $true
                 }
                 if ($ok) { Write-Log ('Пароль изменён: ' + $u.Name) 'ok'; Add-History -Kind 'users' -Name ('Смена пароля: ' + $u.Name) }
@@ -1572,7 +1601,6 @@ function Invoke-UserAction {
                 } else { Enable-LocalUser -SID $u.Sid -ErrorAction Stop; Write-Log ('Включён: ' + $u.Name) 'ok' }
                 Add-History -Kind 'users' -Name ($(if ($u.Enabled) { 'Выключен: ' } else { 'Включён: ' }) + $u.Name)
             }
-            'never' { Set-UserPasswordNeverExpires -User $u -Never (-not $u.NeverExpires); return }
             'open' { if ($u.Profile) { Open-Path $u.Profile.Path }; return }
             'protect' { Show-ProtectDialog -User $u; return }
             'unpending' {
@@ -1591,10 +1619,26 @@ function Invoke-UserAction {
                 $prof = $null
                 try { $prof = Get-CimInstance Win32_UserProfile -Filter ("SID='" + $u.Sid + "'") -ErrorAction Stop } catch {}
                 $delProf = $false
+                if ($prof -and $prof.Loaded) { Show-Info ('«' + $u.Name + '» сейчас в системе. Выйдите из этой учётной записи (или перезагрузите ПК) и удалите её снова.') -Icon 'Warning'; return }
                 if ($prof) { $delProf = Show-Confirm -Message ('Удалить и папку с файлами ' + $prof.LocalPath + '?' + "`n`n" + 'Там документы, рабочий стол и загрузки этого пользователя. «Нет» - папка останется на диске.') -Warning }
                 Remove-LocalUser -SID $u.Sid -ErrorAction Stop
-                if ($delProf -and $prof) { try { Remove-CimInstance -InputObject $prof -ErrorAction Stop } catch { Write-Log ('Папка не удалена: ' + $_.Exception.Message) 'warn' } }
+                if ($delProf) {
+                    # В фоне: большая папка удаляется минутами, окно не должно зависать.
+                    Start-BgTask -Name ('Удаление файлов ' + $u.Name) -Vars @{ Sid = [string]$u.Sid; P = [string]$prof.LocalPath } -Script {
+                        try {
+                            Get-CimInstance Win32_UserProfile -Filter ("SID='" + $Sid + "'") -ErrorAction Stop | Remove-CimInstance -ErrorAction Stop
+                            Write-Log ('Папка удалена: ' + $P) 'ok'
+                        } catch { Write-Log ('Папка не удалена: ' + $P + ' - ' + $_.Exception.Message) 'warn' }
+                    } -OnDone { $script:UsUi.Sizes = @{}; Update-UsersPage } | Out-Null
+                }
                 if ($u.Pending) { Unregister-ProfileMoveAtBoot -Sid $u.Sid }
+                $au = $script:UsUi.Data.Auto
+                if ($au.On -and $au.User -ieq $u.Name) {
+                    # Автовход в удалённую учётку только мешал бы при каждом включении.
+                    Set-ItemProperty -LiteralPath $script:WinlogonKey -Name 'AutoAdminLogon' -Value '0' -Type String -ErrorAction SilentlyContinue
+                    Remove-ItemProperty -LiteralPath $script:WinlogonKey -Name 'DefaultPassword' -ErrorAction SilentlyContinue
+                    Write-Log 'Вход без пароля выключен: он был настроен на удалённого пользователя'
+                }
                 Write-Log ('Удалён: ' + $u.Name) 'ok'
                 Add-History -Kind 'users' -Name ('Удалён пользователь: ' + $u.Name)
             }
@@ -1639,7 +1683,8 @@ function Invoke-UserToggle {
                         Set-ItemProperty -LiteralPath $script:WinlogonKey -Name 'DefaultPassword' -Value $script:DlgP1.Password -Type String -ErrorAction Stop
                         return $true
                     }
-                    if ($ok) { Write-Log 'Вход без пароля включён' 'ok' }
+                    if (-not $ok) { Update-UsersPage; return }
+                    Write-Log 'Вход без пароля включён' 'ok'
                 }
             }
         }
@@ -1704,15 +1749,5 @@ function New-UserFromForm {
             } | Out-Null
         }
     } catch { $ui.NewErr.Text = $_.Exception.Message }
-    Update-UsersPage
-}
-
-function Set-UserPasswordNeverExpires {
-    param($User, [bool]$Never)
-    try {
-        Set-LocalUser -SID $User.Sid -PasswordNeverExpires $Never -ErrorAction Stop
-        Write-Log ($User.Name + ': ' + $(if ($Never) { 'пароль бессрочный' } else { 'у пароля включён срок действия' })) 'ok'
-        Add-History -Kind 'users' -Name ($User.Name + ': ' + $(if ($Never) { 'пароль бессрочный' } else { 'срок действия пароля включён' }))
-    } catch { Write-Log ('Не получилось: ' + $_.Exception.Message) 'err' }
     Update-UsersPage
 }

@@ -523,18 +523,21 @@ function Start-WingetSearch {
     $ui = $script:PgUi
     $q = ([string]$ui.Search.Text).Trim()
     if ($q.Length -lt 2) { return }
+    $ui.SearchQ = $q
     $ui.SearchPane.Root.Visibility = 'Visible'
     $ui.SearchPane.Body.Children.Clear()
     [void]$ui.SearchPane.Body.Children.Add((New-Placeholder ('Ищу «' + $q + '»…')))
-    Start-BgTask -Name 'Поиск в winget' -Vars @{ Q = $q } -Script { $r = Search-Winget -Query $Q; if ($null -eq $r) { return @{ Missing = $true } }; return @{ List = @($r) } } -OnDone {
-        param($r)
+    Start-BgTask -Name 'Поиск в winget' -Vars @{ Q = $q } -Script { $r = Search-Winget -Query $Q; if ($null -eq $r) { return @{ Missing = $true } }; return @{ List = @($r) } } -Context $q -OnDone {
+        param($r, $err, $job)
         $ui = $script:PgUi
+        if ([string]$job.Context -ne $ui.SearchQ) { return }   # уже ищут другое
         $ui.SearchPane.Body.Children.Clear()
         Clear-ProgramIconTargets -Kind 'search'
         if (-not $r -or $r.Missing) { $ui.Missing.Visibility = 'Visible'; return }
         if ($r.List.Count -eq 0) { [void]$ui.SearchPane.Body.Children.Add((New-Placeholder 'Ничего не нашлось.')); return }
+        $known = @()
         foreach ($a in $r.List) {
-            if ($ui.Checks.ContainsKey($a.Id) -and -not $ui.Checks[$a.Id].Search) { continue }
+            if ($ui.Checks.ContainsKey($a.Id) -and -not $ui.Checks[$a.Id].Search) { $known += $a.Name; continue }
             $chk = New-CheckBox -Tag $a.Id -OnChange { Update-ProgramSelection }
             $inst = if ($ui.Installed.ContainsKey($a.Id)) { New-Badge 'Установлено' 'ok' } else { $null }
             if ($inst) { $chk.IsEnabled = $false }
@@ -547,6 +550,7 @@ function Start-WingetSearch {
             [void]$ui.SearchPane.Body.Children.Add($row)
             $ui.Checks[$a.Id] = @{ Check = $chk; State = (New-Text ''); App = @{ Name = $a.Name; Id = $a.Id; Desc = '' }; Card = $row; Search = $true }
         }
+        if ($known.Count) { [void]$ui.SearchPane.Body.Children.Add((New-Text -Text ('Уже есть в каталоге на этой странице: ' + ($known -join ', ')) -Size 12 -Color 'Muted' -Wrap -Margin (16, 6, 16, 10))) }
     } | Out-Null
 }
 

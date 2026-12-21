@@ -263,6 +263,59 @@ Describe 'Исправленные ошибки' {
         $r.Cancelled | Should -BeFalse
         $r.Code | Should -Be 0
     }
+    It 'возврат файлов: одноимённые разные файлы не теряются, одинаковые не двоятся, занятый файл считается' {
+        $a = Join-Path $TestDrive 'old'; $b = Join-Path $TestDrive 'new'
+        foreach ($x in $a, $b) { New-Item -ItemType Directory -Path $x -Force | Out-Null }
+        [System.IO.File]::WriteAllText("$a\diff.txt", 'старый'); [System.IO.File]::WriteAllText("$b\diff.txt", 'новый файл')
+        [System.IO.File]::WriteAllText("$a\same.txt", 'x'); Copy-Item "$a\same.txt" "$b\same.txt"
+        [System.IO.File]::WriteAllText("$a\busy.txt", 'x')
+        $fs = [System.IO.File]::Open("$a\busy.txt", 'Open', 'Read', 'None')
+        try { Move-MergeDirectory -Src $a -Dst $b | Should -Be 1 } finally { $fs.Close() }
+        [System.IO.File]::ReadAllText("$b\diff.txt") | Should -Be 'новый файл'
+        [System.IO.File]::ReadAllText("$b\diff (со старой Windows).txt") | Should -Be 'старый'
+        @(Get-ChildItem $b -Filter 'same*').Count | Should -Be 1
+        Test-Path "$a\busy.txt" | Should -BeTrue
+    }
+    It 'возврат файлов копированием ничего не убирает из старой папки' {
+        $a = Join-Path $TestDrive 'c1'; $b = Join-Path $TestDrive 'c2'
+        New-Item -ItemType Directory -Path "$a\sub" -Force | Out-Null
+        [System.IO.File]::WriteAllText("$a\sub\f.txt", 'x')
+        Move-MergeDirectory -Src $a -Dst $b -Copy | Should -Be 0
+        Test-Path "$a\sub\f.txt" | Should -BeTrue
+        Test-Path "$b\sub\f.txt" | Should -BeTrue
+    }
+    It 'SMART: два диска одной марки не путаются' {
+        . (Join-Path $Root 'pages\90_test.ps1')
+        $k = @('SCSI\Disk&Ven_Samsung&Prod_SSD_860_EVO_500G\1_0', 'SCSI\Disk&Ven_Samsung&Prod_SSD_870_QVO_1TB\2_0')
+        Find-SmartKey -Name 'Samsung SSD 870 QVO 1TB' -Keys $k | Should -Be $k[1]
+        Find-SmartKey -Name 'Samsung SSD 860 EVO 500GB' -Keys $k | Should -Be $k[0]
+        Find-SmartKey -Name 'WDC WD10EZEX' -Keys $k | Should -Be ''
+    }
+    It 'дерево диска: папку, внутри которой лежит профиль, удалить нельзя' {
+        . (Join-Path $Root 'pages\30_clean.ps1')
+        $DataRoot = Join-Path $TestDrive 'data'
+        $up = $env:USERPROFILE
+        try {
+            $env:USERPROFILE = 'Q:\Люди\Аня'
+            Test-SpaceDeleteBlocked -Node @{ Path = 'Q:\Люди'; Name = 'Люди'; IsDir = $true } | Should -Not -BeNullOrEmpty
+            Test-SpaceDeleteBlocked -Node @{ Path = 'Q:\Users'; Name = 'Users'; IsDir = $true } | Should -Not -BeNullOrEmpty
+            Test-SpaceDeleteBlocked -Node @{ Path = 'Q:\Игры'; Name = 'Игры'; IsDir = $true } | Should -BeNullOrEmpty
+        } finally { $env:USERPROFILE = $up }
+    }
+    It 'внешний вид: значение, которое не удалилось, - ошибка, а отсутствующее - нет' {
+        . (Join-Path $Root 'pages\25_look.ps1')
+        $regKey = 'HKCU:\Software\PotatoPC-test-' + [guid]::NewGuid().ToString('N')
+        New-Item -Path $regKey | Out-Null
+        try {
+            New-ItemProperty -LiteralPath $regKey -Name 'a' -Value 1 | Out-Null
+            Remove-LookValue -Path $regKey -Name 'a'
+            @((Get-Item -LiteralPath $regKey).GetValueNames()).Count | Should -Be 0
+            { Remove-LookValue -Path $regKey -Name 'a' } | Should -Not -Throw
+            New-ItemProperty -LiteralPath $regKey -Name 'a' -Value 1 | Out-Null
+            Mock Remove-ItemProperty { throw 'нет доступа' }
+            { Remove-LookValue -Path $regKey -Name 'a' } | Should -Throw
+        } finally { Remove-Item -LiteralPath $regKey -Recurse -Force }
+    }
     It 'одна функция не объявлена в двух файлах core и pages' {
         $names = foreach ($f in @(Get-ChildItem -Path (Join-Path $Root 'core'), (Join-Path $Root 'pages') -Filter '*.ps1')) { foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '(?m)^function ([\w-]+)')) { $m.Groups[1].Value } }
         @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }) | Should -BeNullOrEmpty

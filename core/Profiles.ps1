@@ -787,30 +787,45 @@ function Get-OldProfileItems {
     return $items
 }
 
+function Test-SameFile {
+    # Один и тот же файл: совпали размер и время (у копий robocopy время сохраняется).
+    param([string]$A, [string]$B)
+    try {
+        $x = New-Object System.IO.FileInfo $A; $y = New-Object System.IO.FileInfo $B
+        return ($x.Length -eq $y.Length -and [Math]::Abs(($x.LastWriteTimeUtc - $y.LastWriteTimeUtc).TotalSeconds) -le 2)
+    } catch { return $false }
+}
+
 function Move-MergeDirectory {
     # Перемещение с переименованием: на одном диске - мгновенно, сколько бы ни было файлов.
     # Если папка уже есть - сливаем; совпавшие файлы получают пометку «(со старой Windows)».
-    param([string]$Src, [string]$Dst, [string[]]$ExcludeNames = @())
-    if (-not (Test-Path -LiteralPath $Dst) -and $ExcludeNames.Count -eq 0) {
+    # -Copy - копировать, а не перемещать. Возвращает, сколько файлов перенести не удалось.
+    param([string]$Src, [string]$Dst, [string[]]$ExcludeNames = @(), [switch]$Copy)
+    if (-not $Copy -and -not (Test-Path -LiteralPath $Dst) -and $ExcludeNames.Count -eq 0) {
         $parent = Split-Path $Dst -Parent
         if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-        [System.IO.Directory]::Move($Src, $Dst)
-        return
+        try { [System.IO.Directory]::Move($Src, $Dst); return 0 } catch {}
+        # Внутри что-то занято или это другой диск - переносим по одному файлу.
     }
-    if (-not (Test-Path -LiteralPath $Dst)) { New-Item -ItemType Directory -Path $Dst -Force | Out-Null }
+    $bad = 0
+    if (-not (Test-Path -LiteralPath $Dst)) { New-Item -ItemType Directory -Path $Dst -Force -ErrorAction Stop | Out-Null }
     foreach ($e in @((New-Object System.IO.DirectoryInfo $Src).EnumerateFileSystemInfos())) {
         $t = Join-Path $Dst $e.Name
         if ($e -is [System.IO.DirectoryInfo]) {
             if ($ExcludeNames -contains $e.Name) { continue }
             if (($e.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-            try { Move-MergeDirectory -Src $e.FullName -Dst $t -ExcludeNames $ExcludeNames } catch { Write-Log ('Не перенесено: ' + $e.FullName + ' - ' + $_.Exception.Message) 'warn' }
+            try { $bad += (Move-MergeDirectory -Src $e.FullName -Dst $t -ExcludeNames $ExcludeNames -Copy:$Copy) } catch { $bad++; Write-Log ('Не перенесено: ' + $e.FullName + ' - ' + $_.Exception.Message) 'warn' }
         } else {
             try {
-                if (Test-Path -LiteralPath $t) { $t = Get-UniquePath -Path $t -Suffix '(со старой Windows)' }
-                [System.IO.File]::Move($e.FullName, $t)
-            } catch { Write-Log ('Не перенесено: ' + $e.FullName + ' - ' + $_.Exception.Message) 'warn' }
+                if (Test-Path -LiteralPath $t) {
+                    if ($e.Name -ieq 'desktop.ini' -or (Test-SameFile -A $e.FullName -B $t)) { continue }
+                    $t = Get-UniquePath -Path $t -Suffix '(со старой Windows)'
+                }
+                if ($Copy) { [System.IO.File]::Copy($e.FullName, $t) } else { [System.IO.File]::Move($e.FullName, $t) }
+            } catch { $bad++; Write-Log ('Не перенесено: ' + $e.FullName + ' - ' + $_.Exception.Message) 'warn' }
         }
     }
+    return $bad
 }
 
 function Restore-OldProfileItems {
@@ -863,7 +878,7 @@ function Restore-OldProfileItems {
     }
     foreach ($it in $Items) {
         $i++
-        if (Test-JobCancel) { break }
+        if (Test-JobCancel) { $res.Failed += $Items.Count - $i + 1; Write-Log 'Возврат остановлен: остальное осталось в старой папке' 'warn'; break }
         Set-JobProgress ($i / [Math]::Max(1, $Items.Count)) ('Возвращаем: ' + $it.Title)
         $ex = @(if ($it.Kind -eq 'browser' -and $SkipCache) { Get-BrowserCacheNames })
         foreach ($rel in @($it.Rels)) {
@@ -878,8 +893,10 @@ function Restore-OldProfileItems {
                     $keep = $to
                     Write-Log ('Текущие данные «' + $it.Title + '» сохранены рядом: ' + (Split-Path $keep -Leaf))
                 }
+                $touched += $dst   # права нужны и тому, что перенеслось частично
+                $left = 0
                 if ($Mode -eq 'move' -and $same) {
-                    Move-MergeDirectory -Src $src -Dst $dst -ExcludeNames $ex
+                    $left = Move-MergeDirectory -Src $src -Dst $dst -ExcludeNames $ex
                 } else {
                     $a = '"' + $src + '" "' + $dst + '" /E /COPY:DAT /DCOPY:DAT /XJD /R:1 /W:1 /NP /NFL /NDL /NJH /MT:8'
                     if ($ex.Count) { $a += ' /XD ' + (($ex | ForEach-Object { '"' + $_ + '"' }) -join ' ') }
@@ -887,8 +904,10 @@ function Restore-OldProfileItems {
                     if ($Mode -eq 'move') { $a += ' /MOVE' }
                     $r = Invoke-ProcessLive -FilePath $rc -Arguments $a -TimeoutSec 21600 -Quiet
                     if ($r.Code -lt 0 -or $r.Code -ge 8) { throw ('robocopy, код ' + $r.Code) }
+                    # Одноимённые, но разные файлы robocopy пропускает - добавляем их рядом с пометкой.
+                    if ($it.Strategy -eq 'merge' -and (Test-Path -LiteralPath $src)) { $left = Move-MergeDirectory -Src $src -Dst $dst -ExcludeNames $ex -Copy:($Mode -ne 'move') }
                 }
-                $touched += $dst
+                if ($left -gt 0) { throw ('не перенесено файлов: ' + $left + ' (заняты или нет доступа), они остались в старой папке') }
                 $res.Done++
                 Write-Log ('Возвращено: ' + $it.Title) 'ok'
             } catch {
@@ -903,7 +922,8 @@ function Restore-OldProfileItems {
         [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /reset /T /C /Q') -TimeoutSec 7200 -Quiet -NoCancel)
         [void](Invoke-ProcessLive -FilePath $ic -Arguments ('"' + $t + '" /setowner *' + $TargetSid + ' /T /C /Q') -TimeoutSec 7200 -Quiet -NoCancel)
     }
-    Hide-OldProfile -Path $Source
+    # Не всё вернулось - старая папка остаётся в списке, чтобы можно было повторить.
+    if ($res.Failed -eq 0) { Hide-OldProfile -Path $Source }
     $res.Ok = ($res.Done -gt 0 -and $res.Failed -eq 0)
     $res.Message = 'Возвращено: ' + $res.Done + $(if ($res.Failed) { ', не получилось: ' + $res.Failed } else { '' })
     Add-History -Kind 'users' -Name ('Возвращены файлы со старой Windows: ' + (Split-Path $Source -Leaf) + ' → ' + $(if ($TargetName) { $TargetName } else { $TargetSid })) -Result $(if ($res.Failed) { 'fail' } else { 'ok' }) -Detail $res.Message
