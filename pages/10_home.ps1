@@ -228,6 +228,7 @@ function Start-HomeOptimize {
         param($r)
         $script:HomeUi.OptBtn.IsEnabled = $true
         $script:PluginStatesStamp = $null
+        $script:TweakListStale = $true
         Update-HomeData -Force
         if ($r) {
             Show-Info -Message ('Готово. Твиков применено: ' + $r.Ok + $(if ($r.Fail -gt 0) { ', с ошибкой: ' + $r.Fail + ' (подробности в журнале)' } else { '' }) + ".`n`nПерезагрузите компьютер, чтобы изменения вступили в силу.") -Title 'Оптимизация'

@@ -140,6 +140,7 @@ function Switch-StartupItem {
     try {
         Set-StartupItemEnabled -Item $it -Enable $Enable
         $it.Enabled = $Enable
+        $r.Toggle.IsChecked = $Enable
         $r.Row.Opacity = if ($Enable) { 1 } else { 0.6 }
         Write-Log (($(if ($Enable) { 'Включено: ' } else { 'Выключено: ' })) + $it.Name) 'ok'
         Update-StartupStats
@@ -156,5 +157,6 @@ function Disable-RecommendedStartup {
     if ($rec.Count -eq 0) { return }
     $msg = "Выключить из автозагрузки:`n  • " + (($rec | ForEach-Object { $_.Name }) -join "`n  • ") + "`n`nПрограммы останутся установлены и будут запускаться, когда вы их откроете."
     if (-not (Show-Confirm -Message $msg -Title 'Автозагрузка')) { return }
-    foreach ($it in $rec) { Switch-StartupItem -Id $it.Id -Enable $false; $ui.Rows[$it.Id].Toggle.IsChecked = $false }
+    # Переключатель ставит сам Switch-StartupItem: при ошибке он должен остаться включённым.
+    foreach ($it in $rec) { Switch-StartupItem -Id $it.Id -Enable $false }
 }

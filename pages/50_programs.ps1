@@ -434,6 +434,8 @@ function Update-ProgramInstalled {
         $ui.InstPane.Body.Children.Clear()
         Clear-ProgramIconTargets -Kind 'inst'
         if (-not $r -or $r.Missing) { $ui.Missing.Visibility = 'Visible'; $ui.InstLoaded = $false; return }
+        # winget нашёлся (например, его поставили через Store) - баннер «не найден» больше не нужен.
+        $ui.Missing.Visibility = 'Collapsed'
         $ui.Installed = @{}
         foreach ($p in $r.List) { $ui.Installed[$p.Id] = $p.Version }
         foreach ($k in $ui.Checks.Keys) {
@@ -564,7 +566,7 @@ function Update-ProgramSelection {
         $t.Inlines.Add((New-Object System.Windows.Documents.Bold (New-Object System.Windows.Documents.Run ([string]$n))))
         $t.Inlines.Add((New-Object System.Windows.Documents.Run ' выбрано для обновления'))
         Set-ButtonText -Button $ui.ActBtn -Text 'Обновить'
-        $ui.ActBtn.IsEnabled = ($n -gt 0)
+        $ui.ActBtn.IsEnabled = ($n -gt 0) -and -not $ui.Running
     } else {
         $n = @($ui.Checks.Values | Where-Object { $_.Check.IsChecked }).Count
         $t.Inlines.Add((New-Object System.Windows.Documents.Bold (New-Object System.Windows.Documents.Run ([string]$n))))
@@ -572,7 +574,7 @@ function Update-ProgramSelection {
         $r.Foreground = Get-Brush 'Muted'
         $t.Inlines.Add($r)
         Set-ButtonText -Button $ui.ActBtn -Text 'Установить'
-        $ui.ActBtn.IsEnabled = ($n -gt 0)
+        $ui.ActBtn.IsEnabled = ($n -gt 0) -and -not $ui.Running
     }
 }
 
@@ -585,13 +587,17 @@ function Start-ProgramAction {
         $ids = @($ui.Checks.Keys | Where-Object { $ui.Checks[$_].Check.IsChecked })
         $mode = 'install'
     }
-    if ($ids.Count -eq 0) { return }
+    if ($ids.Count -eq 0 -or $ui.Running) { return }
     $verb = if ($mode -eq 'install') { 'Установить' } else { 'Обновить' }
     if (-not (Show-Confirm -Message ($verb + ' (' + $ids.Count + "):`n  • " + ($ids -join "`n  • ")) -Title 'Программы')) { return }
+    # Пока идёт установка, вторую не запускаем: winget не ставит две программы сразу
+    # (галочки меняются во время установки - кнопка иначе снова становилась активной).
+    $ui.Running = $true
     $ui.ActBtn.IsEnabled = $false
     Start-BgTask -Name ($verb + ' программы') -Vars @{ Ids = $ids; Mode = $mode } -Script { Install-WingetPackages -Ids $Ids -Mode $Mode } -OnDone {
         param($r)
         $ui = $script:PgUi
+        $ui.Running = $false
         foreach ($c in $ui.Checks.Values) { $c.Check.IsChecked = $false }
         if ($r -and $r.Fail.Count) { Show-Info -Message ("Не получилось:`n" + ($r.Fail -join "`n") + "`n`nПодробности в журнале.") -Icon 'Warning' }
         $ui.UpdLoaded = $false

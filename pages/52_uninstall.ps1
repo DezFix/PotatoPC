@@ -171,6 +171,10 @@ function Find-ProgramLeftovers {
     $name = Get-CleanAppName $P.Name
     $pub = ([string]$P.Publisher -replace '(?i),?\s*(inc|llc|ltd|gmbh|corp(oration)?|co|s\.?a\.?|limited)\.?$', '').Trim(' ', '.', ',')
     if ($name.Length -lt 3) { return @() }
+    # Имя программы, совпадающее с общей папкой или ключом («Microsoft», «Classes», «Policies»…),
+    # указало бы на чужое: такую программу по имени не ищем вовсе.
+    $sharedNames = @('microsoft', 'windows', 'common files', 'microsoft shared', 'windowsapps', 'packages', 'temp', 'programs', 'google', 'mozilla', 'intel', 'nvidia', 'amd', 'realtek', 'package cache', 'classes', 'policies', 'wow6432node', 'clients', 'registeredapplications', 'odbc', 'system', 'software')
+    if ($sharedNames -contains $name.ToLowerInvariant()) { return @() }
     $add = { param($Type, $Path, $Checked, $Why) if (-not ($out | Where-Object { $_.Path -eq $Path })) { [void]$out.Add(@{ Type = $Type; Path = $Path; Checked = $Checked; Why = $Why }) } }
     $protected = @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, $env:USERPROFILE, (Join-Path $env:LOCALAPPDATA 'Programs'), (Join-Path $env:ProgramFiles 'Common Files'), $(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'Common Files' })) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\').ToLowerInvariant() }
     $skipNames = @('microsoft', 'windows', 'common files', 'microsoft shared', 'windowsapps', 'packages', 'temp', 'programs', 'google', 'mozilla', 'intel', 'nvidia', 'amd', 'realtek', 'package cache')

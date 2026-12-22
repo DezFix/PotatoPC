@@ -5,6 +5,7 @@
 
 $script:TwUi = $null
 $script:PluginStatesStamp = $null
+$script:TweakListStale = $false
 
 function Build-Page_tweaks {
     $ui = @{ Rows = @{}; Sections = @{}; Chips = @{}; Filter = 'all'; PresetChips = @{} }
@@ -73,6 +74,8 @@ function Build-Page_tweaks {
 
 function Show-Page_tweaks {
     param($Arg)
+    # Твики могли применить с других страниц (Главная, Защита) - перечитываем отметки «✓ применено».
+    if ($script:TweakListStale -and $script:TwUi) { $script:TweakListStale = $false; Initialize-TweakList }
     if ($Arg -and $Arg.Preset) { Select-TweakPreset -Preset $Arg.Preset }
     if ($Arg -and $Arg.Category) { Set-TweakFilter -Filter $Arg.Category }
     if (-not $script:PluginStatesStamp -or ((Get-Date) - $script:PluginStatesStamp).TotalMinutes -gt 2) { Update-TweakStates }

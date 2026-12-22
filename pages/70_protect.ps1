@@ -299,7 +299,7 @@ function Repair-SecurityCheck {
             'wu' { Set-Service wuauserv -StartupType Manual; Start-Service wuauserv -ErrorAction SilentlyContinue; Write-Log 'Центр обновления включён' 'ok'; Add-History -Kind 'protect' -Name 'Включён Центр обновления' }
             default { if (@($P).Count) { [void](Invoke-PluginBatch -Plugins @($P) -RestorePoint $false -Title 'Исправление') } }
         }
-    } -OnDone { Update-ProtectPage } | Out-Null
+    } -OnDone { $script:TweakListStale = $true; $script:PluginStatesStamp = $null; Update-ProtectPage } | Out-Null
 }
 
 function Start-DefenderAction {

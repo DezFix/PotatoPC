@@ -299,6 +299,8 @@ function Set-StartupItemEnabled {
             # Возвращаем старый способ (.disabled), если элемент был так выключен.
             if ($Enable -and $Item.File -like '*.disabled') {
                 Rename-Item -LiteralPath $Item.File -NewName $Item.FileName -Force -ErrorAction Stop
+                # Файл теперь под настоящим именем: иначе следующее включение снова искало бы .disabled.
+                $Item.File = Join-Path (Split-Path -Parent $Item.File) $Item.FileName
             }
             $k = $root.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder')
             try {
