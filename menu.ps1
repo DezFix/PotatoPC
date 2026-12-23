@@ -228,6 +228,10 @@ $script:Window.Add_Loaded({
     if (($StartPreset -or $StartTweaks) -and $script:Pages.Contains('tweaks')) {
         Show-Page -Id 'tweaks' -Arg @{ Preset = $StartPreset; SetFile = $StartTweaks }
     } else { Show-Page -Id $start }
+    # Result of a profile move done at boot: shown right away, not only on the Users page.
+    if (Get-Command Show-ProfileMoveResults -ErrorAction SilentlyContinue) {
+        [void]$script:Window.Dispatcher.BeginInvoke([Action]{ Show-ProfileMoveResults }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    }
     if (Get-Command Start-PotatoRunCleanup -ErrorAction SilentlyContinue) { try { Start-PotatoRunCleanup } catch {} }
 })
 

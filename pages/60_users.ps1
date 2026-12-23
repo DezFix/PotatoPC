@@ -338,15 +338,21 @@ function Build-Page_users {
 
 function Show-Page_users { param($Arg) Update-UsersPage }
 
-function Update-UsersPage {
-    $ui = $script:UsUi
-    # Итоги переносов, которые прошли при загрузке Windows.
+function Show-ProfileMoveResults {
+    # Итоги переносов, которые прошли при загрузке Windows. Вызывается и при запуске программы.
     try {
+        # Задачи уже нет, а сообщение перед входом осталось - убираем.
+        if ((Get-PendingProfileMoves).Count -eq 0) { [void](Clear-LoginHold) }
         foreach ($r in @(Read-ProfileMoveResults)) {
-            if ($r.Ok) { Write-Log ('Перенос при загрузке выполнен: ' + $r.New) 'ok' }
+            if ($r.Ok) { Write-Log ('Перенос при загрузке выполнен: ' + $r.New) 'ok'; Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + 'Старая папка ' + $r.Old + ' пока осталась. Когда убедитесь, что всё на месте, удалите её на вкладке «Пользователи» в меню «⋯».') }
             else { Write-Log ('Перенос при загрузке не выполнен: ' + $r.Message) 'warn'; Show-Info ('Перенос файлов при загрузке не выполнен.' + "`n`n" + $r.Message + "`n`nНичего не пропало - всё осталось на старом месте.") -Icon 'Warning' }
         }
     } catch {}
+}
+
+function Update-UsersPage {
+    $ui = $script:UsUi
+    Show-ProfileMoveResults
     try { $d = Get-LocalUsersInfo } catch { Write-Log ('Пользователи не прочитались: ' + $_.Exception.Message) 'err'; return }
     $ui.Data = $d
     Update-UsersList
@@ -773,7 +779,7 @@ function Show-ProtectDialog {
         [void]$f.Children.Add((New-UsCheckLine 'Только встроенные диски - не флешки и не сеть'))
         [void]$f.Children.Add((New-UsCheckLine 'Сохраним копию настроек - вернуть всё назад можно в «Истории»'))
         if ($u.Profile) { [void]$f.Children.Add((New-Hint -Text ('Старые файлы на ' + $from + ': пока не удаляем. Зайдите под ' + $u.Name + ', убедитесь, что всё на месте, - и освободите место через меню «⋯».') -Kind 'info' -Margin (0, 8, 0, 4))) }
-        if ($u.IsMe) { [void]$f.Children.Add((New-Hint -Text 'После перезагрузки подождите несколько минут, прежде чем входить. Если войти раньше - перенос просто отменится, ничего не пропадёт.' -Kind 'warn' -Margin (0, 8, 0, 4))) }
+        if ($u.IsMe) { [void]$f.Children.Add((New-Hint -Text 'После перезагрузки появится сообщение о переносе. Не нажимайте «ОК»: когда всё скопируется, компьютер перезагрузится ещё раз сам. Если войти раньше, перенос отменится, но ничего не пропадёт. Ноутбук подключите к зарядке.' -Kind 'warn' -Margin (0, 8, 0, 4))) }
         $script:PrUi = $pr
         Update-ProtectTarget
     } -OnOk {
@@ -808,7 +814,7 @@ function Start-ProtectUser {
     if ($u.IsMe) {
         try { [void](Register-ProfileMoveAtBoot -Sid $u.Sid -Drive $Drive) } catch { Show-Info ('Не удалось запланировать перенос: ' + $_.Exception.Message) -Icon 'Error'; return }
         Update-UsersPage
-        if (Show-Confirm -Message ('Перенос запланирован. Он пройдёт при следующей перезагрузке, до входа в Windows.' + "`n`n" + 'После перезагрузки подождите несколько минут, прежде чем входить.' + "`n`n" + 'Перезагрузить компьютер сейчас?')) {
+        if (Show-Confirm -Message ('Перенос запланирован. Он пройдёт при следующей перезагрузке, до входа в Windows.' + "`n`n" + 'Появится сообщение о переносе - не нажимайте «ОК». Когда всё скопируется, компьютер перезагрузится ещё раз сам.' + "`n`n" + 'Нужна именно перезагрузка: после обычного выключения перенос может не начаться.' + "`n`n" + 'Перезагрузить компьютер сейчас?')) {
             Restart-Computer -Force
         }
         return

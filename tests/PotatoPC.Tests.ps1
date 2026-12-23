@@ -149,6 +149,34 @@ Describe 'Файлы пользователей на другом диске' {
         $e.Count | Should -Be 0
         foreach ($fn in @('Move-UserProfile', 'Invoke-ProcessLive', 'Copy-ProfileJunctions', 'Add-History')) { $txt | Should -Match ('function ' + $fn + ' \{') }
     }
+    It 'скрипт переноса при загрузке снимает задержку входа и перезагружает, только когда задачи уже нет' {
+        $txt = New-ProfileMoveBootScript -Sid 'S-1-5-21-1-2-3-1001' -Drive 'D' -Dir $TestDrive
+        $txt | Should -Match 'function Clear-LoginHold \{'
+        $tail = $txt.Substring($txt.IndexOf('$r = $null'))
+        $tail.IndexOf('Unregister-ScheduledTask') | Should -BeLessThan $tail.IndexOf('Clear-LoginHold')
+        $tail.IndexOf('Clear-LoginHold') | Should -BeLessThan $tail.IndexOf('shutdown.exe')
+        $tail | Should -Match 'if \(\$gone -and \$held -and -not \$busy\)'
+    }
+    It 'задержка входа: сообщение ставится, прежние значения возвращаются, чужое сообщение не трогаем' {
+        $regKey = 'HKCU:\Software\PotatoPC-test-' + [guid]::NewGuid().ToString('N')
+        $stFile = Join-Path $TestDrive 'hold.json'
+        New-Item -Path $regKey -Force | Out-Null
+        try {
+            Set-ItemProperty -LiteralPath $regKey -Name 'legalnoticecaption' -Value 'Фирма'
+            Set-LoginHold -Key $regKey -StateFile $stFile
+            Set-LoginHold -Key $regKey -StateFile $stFile
+            (Get-ItemProperty -LiteralPath $regKey).legalnoticecaption | Should -Match 'PotatoPC'
+            (Get-ItemProperty -LiteralPath $regKey).legalnoticetext | Should -Match 'перезагрузится'
+            Clear-LoginHold -Key $regKey -StateFile $stFile | Should -Be $true
+            (Get-ItemProperty -LiteralPath $regKey).legalnoticecaption | Should -Be 'Фирма'
+            ((Get-Item -LiteralPath $regKey).GetValueNames() -contains 'legalnoticetext') | Should -Be $false
+            Clear-LoginHold -Key $regKey -StateFile $stFile | Should -Be $false
+            Set-LoginHold -Key $regKey -StateFile $stFile
+            Set-ItemProperty -LiteralPath $regKey -Name 'legalnoticecaption' -Value 'Новое'
+            Clear-LoginHold -Key $regKey -StateFile $stFile | Should -Be $true
+            (Get-ItemProperty -LiteralPath $regKey).legalnoticecaption | Should -Be 'Новое'
+        } finally { Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     It 'движок не опирается на переменные $script: (в фоновом потоке их нет)' {
         $txt = Get-Content -LiteralPath (Join-Path $CoreDir 'Profiles.ps1') -Raw -Encoding UTF8
         $txt | Should -Not -Match '\$script:'

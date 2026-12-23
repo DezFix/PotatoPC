@@ -451,6 +451,44 @@ function Move-UserProfile {
 
 function Get-ProfileMoveFolder { $pd = if ($env:ProgramData) { $env:ProgramData } else { $env:TEMP }; return (Join-Path $pd 'PotatoPC\profile-move') }
 
+# Если у учётной записи нет пароля, Windows входит в неё сама за секунды - раньше, чем
+# пройдёт перенос. Поэтому на время переноса ставим сообщение перед входом (стандартная
+# политика «Интерактивный вход: текст сообщения»): пока не нажать «ОК», входа не будет.
+function Get-LoginHoldFile { return (Join-Path (Get-ProfileMoveFolder) 'login-hold.json') }
+
+function Set-LoginHold {
+    param([string]$Key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', [string]$StateFile = (Get-LoginHoldFile))
+    $new = [ordered]@{
+        legalnoticecaption = 'PotatoPC переносит ваши файлы - не нажимайте «ОК»'
+        legalnoticetext    = 'Идёт перенос файлов на другой диск. Когда он закончится, компьютер сам перезагрузится и это сообщение исчезнет. Обычно это занимает несколько минут, если файлов много - дольше. Не выключайте компьютер. Если нажать «ОК» и войти раньше, перенос отменится, файлы останутся на старом месте. Если за час ничего не произошло, нажмите «ОК» и откройте PotatoPC.'
+    }
+    # Прежние значения запоминаем один раз: повторный вызов не должен принять наше сообщение за чужое.
+    if (-not (Test-Path -LiteralPath $StateFile)) {
+        $prev = @{}
+        $k = Get-Item -LiteralPath $Key -ErrorAction Stop
+        foreach ($n in $new.Keys) { if ($k.GetValueNames() -contains $n) { $prev[$n] = [string]$k.GetValue($n) } }
+        [System.IO.File]::WriteAllText($StateFile, (@{ Prev = $prev; Set = $new } | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($true)))
+    }
+    foreach ($n in $new.Keys) { Set-ItemProperty -LiteralPath $Key -Name $n -Value $new[$n] -Type String -ErrorAction Stop }
+}
+
+function Clear-LoginHold {
+    # Возвращает $true, если сообщение было наше и оно снято.
+    param([string]$Key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', [string]$StateFile = (Get-LoginHoldFile))
+    if (-not (Test-Path -LiteralPath $StateFile)) { return $false }
+    try {
+        $st = Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $k = Get-Item -LiteralPath $Key -ErrorAction Stop
+        foreach ($n in @('legalnoticecaption', 'legalnoticetext')) {
+            if ([string]$k.GetValue($n) -cne [string]$st.Set.$n) { continue }   # уже поменял кто-то другой
+            if ($st.Prev.PSObject.Properties[$n]) { Set-ItemProperty -LiteralPath $Key -Name $n -Value ([string]$st.Prev.$n) -Type String -ErrorAction Stop }
+            else { Remove-ItemProperty -LiteralPath $Key -Name $n -ErrorAction Stop }
+        }
+        Remove-Item -LiteralPath $StateFile -Force -ErrorAction Stop
+        return $true
+    } catch { Write-Log ('Сообщение перед входом не снялось: ' + $_.Exception.Message) 'warn'; return $false }
+}
+
 function Register-ProfileMoveAtBoot {
     # Задача планировщика от SYSTEM при старте Windows: переносит профиль до входа
     # пользователя и удаляет себя. Скрипт самодостаточный - папка программы к
@@ -468,6 +506,7 @@ function Register-ProfileMoveAtBoot {
     $pri = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6) -StartWhenAvailable
     Register-ScheduledTask -TaskName $task -TaskPath '\PotatoPC\' -Action $act -Trigger $trg -Principal $pri -Settings $set -Force -ErrorAction Stop | Out-Null
+    try { Set-LoginHold } catch { $why = $_.Exception.Message; Unregister-ProfileMoveAtBoot -Sid $Sid; throw ('не удалось задержать вход в Windows: ' + $why) }
     Write-Log ('Перенос файлов запланирован на следующую перезагрузку (диск ' + $Drive + ':)') 'ok'
     Add-History -Kind 'users' -Name ('Перенос файлов на ' + $Drive + ': запланирован на перезагрузку')
     return $true
@@ -482,7 +521,8 @@ function New-ProfileMoveBootScript {
     $dir = $Dir
     $fns = @('Write-Log', 'Set-JobProgress', 'Test-JobCancel', 'Add-History', 'Format-Size', 'Stop-ProcessTree', 'Invoke-ProcessLive',
              'Get-ProfileStatePath', 'Get-ProfileState', 'Save-ProfileState', 'Add-ProfileMoveRecord', 'Get-UniquePath',
-             'Get-FolderBytes', 'Get-RobocopyErrors', 'Test-ProfileFileIgnorable', 'New-VolumeSnapshot', 'Remove-VolumeSnapshot', 'Copy-ProfileJunctions', 'Set-ProfileRootAcl', 'Remove-FolderSafe', 'Move-UserProfile')
+             'Get-FolderBytes', 'Get-RobocopyErrors', 'Test-ProfileFileIgnorable', 'New-VolumeSnapshot', 'Remove-VolumeSnapshot', 'Copy-ProfileJunctions', 'Set-ProfileRootAcl', 'Remove-FolderSafe', 'Move-UserProfile',
+             'Get-ProfileMoveFolder', 'Get-LoginHoldFile', 'Clear-LoginHold', 'Get-PendingProfileMoves')
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine('# PotatoPC: перенос профиля при загрузке Windows. Удаляется сам после запуска.')
     [void]$sb.AppendLine('$ErrorActionPreference = ''Continue''')
@@ -493,11 +533,21 @@ function New-ProfileMoveBootScript {
     [void]$sb.AppendLine('$UiQueue = $null; $Job = $null')
     foreach ($f in $fns) { [void]$sb.AppendLine('function ' + $f + ' {' + (Get-Item ('function:' + $f)).Definition + '}') }
     [void]$sb.AppendLine('Start-Sleep -Seconds 5')
-    [void]$sb.AppendLine('$r = Move-UserProfile -Sid ' + (& $q $Sid) + ' -Drive ' + (& $q $Drive))
+    [void]$sb.AppendLine('$r = $null')
+    [void]$sb.AppendLine('try { $r = Move-UserProfile -Sid ' + (& $q $Sid) + ' -Drive ' + (& $q $Drive) + ' } catch { $r = @{ Ok = $false; Message = $_.Exception.Message; Old = ''''; New = ''''; Backup = '''' } }')
+    [void]$sb.AppendLine('Write-Log (''Итог: '' + $r.Message)')
     [void]$sb.AppendLine('$r.Time = (Get-Date).ToString(''s''); $r.Sid = ' + (& $q $Sid))
     [void]$sb.AppendLine('[System.IO.File]::WriteAllText(' + (& $q $resFile) + ', ($r | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($true)))')
     [void]$sb.AppendLine('try { Unregister-ScheduledTask -TaskName ' + (& $q $task) + ' -TaskPath ''\PotatoPC\'' -Confirm:$false -ErrorAction Stop } catch {}')
-    [void]$sb.AppendLine('Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue')
+    [void]$sb.AppendLine('$me = $MyInvocation.MyCommand.Path')
+    [void]$sb.AppendLine('Remove-Item -LiteralPath $me -Force -ErrorAction SilentlyContinue')
+    # Перезагрузка убирает сообщение с экрана. Только если скрипта уже нет (иначе перезагрузки
+    # пойдут по кругу), не ждёт перенос другого пользователя и никто не успел войти.
+    [void]$sb.AppendLine('$gone = -not (Test-Path -LiteralPath $me)')
+    [void]$sb.AppendLine('$held = $false')
+    [void]$sb.AppendLine('if ((Get-PendingProfileMoves).Count -eq 0) { $held = Clear-LoginHold }')
+    [void]$sb.AppendLine('$busy = [bool](Get-Process -Name explorer, userinit -ErrorAction SilentlyContinue)')
+    [void]$sb.AppendLine('if ($gone -and $held -and -not $busy) { & (Join-Path $env:WINDIR ''System32\shutdown.exe'') /r /f /t 0 }')
     return $sb.ToString()
 }
 
@@ -516,6 +566,7 @@ function Unregister-ProfileMoveAtBoot {
     $rid = ($Sid -split '-')[-1]
     try { Unregister-ScheduledTask -TaskName ('ProfileMove-' + $rid) -TaskPath '\PotatoPC\' -Confirm:$false -ErrorAction Stop } catch {}
     Remove-Item -LiteralPath (Join-Path (Get-ProfileMoveFolder) ('move-' + $Sid + '.ps1')) -Force -ErrorAction SilentlyContinue
+    if ((Get-PendingProfileMoves).Count -eq 0) { [void](Clear-LoginHold) }
     Write-Log 'Перенос при перезагрузке отменён' 'ok'
 }
 
