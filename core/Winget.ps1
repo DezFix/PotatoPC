@@ -285,12 +285,15 @@ function Install-WingetClient {
            Microsoft.DesktopAppInstaller.msixbundle, проверяет подпись Microsoft и ставит.
       Возвращает $true, если winget после этого найден.
     #>
-    if (Get-WingetPath) { Write-Log 'winget уже установлен' 'ok'; return $true }
+    # -Force: переустановить поверх сломанного (winget есть, но не работает).
+    param([switch]$Force)
+    if (-not $Force -and (Get-WingetPath)) { Write-Log 'winget уже установлен' 'ok'; return $true }
     Write-Log 'Пробую зарегистрировать встроенный App Installer...'
     try {
         Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -ErrorAction Stop
         Start-Sleep -Seconds 2
-        if (Get-WingetPath) { Write-Log 'winget готов' 'ok'; Add-History -Kind 'app' -Name 'Установлен winget (регистрация App Installer)'; return $true }
+        $works = if ($Force) { Test-WingetWorks } else { [bool](Get-WingetPath) }
+        if ($works) { Write-Log 'winget готов' 'ok'; Add-History -Kind 'app' -Name 'Установлен winget (регистрация App Installer)'; return $true }
     } catch { Write-Log ('Встроенного App Installer нет: ' + $_.Exception.Message) }
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -323,7 +326,11 @@ function Install-WingetClient {
         & $check $bundle
         Set-JobProgress -1 'Установка winget...'
         Write-Log 'Устанавливаю App Installer...'
-        Add-AppxPackage -Path $bundle -ErrorAction Stop
+        if ($Force) {
+            # Та же версия уже стоит - без этих ключей Add-AppxPackage ничего не меняет.
+            try { Add-AppxPackage -Path $bundle -ForceApplicationShutdown -ForceUpdateFromAnyVersion -ErrorAction Stop }
+            catch { Add-AppxPackage -Path $bundle -ForceApplicationShutdown -ErrorAction Stop }
+        } else { Add-AppxPackage -Path $bundle -ErrorAction Stop }
         Start-Sleep -Seconds 3
     } catch {
         Write-Log ('Установка winget не удалась: ' + $_.Exception.Message) 'err'
@@ -341,4 +348,33 @@ function Install-WingetClient {
     }
     Write-Log 'App Installer установлен, но winget пока не виден. Перезапустите PotatoPC или войдите в систему заново.' 'warn'
     return $false
+}
+
+function Test-WingetWorks {
+    # winget отвечает и видит свой источник (а не просто лежит файлом).
+    $r = Invoke-Winget -Arguments 'search --id Microsoft.PowerShell --exact --source winget' -TimeoutSec 120 -Quiet
+    if ($r.Missing) { return $false }
+    return ($r.Code -eq 0 -and [string]$r.Output -match '(?i)Microsoft\.PowerShell')
+}
+
+function Repair-WingetClient {
+    # Фон. Починка winget: 1) сброс источников; 2) если не помогло - переустановка.
+    if (-not (Get-WingetPath)) {
+        Write-Log 'winget не найден - устанавливаю'
+        return (Install-WingetClient)
+    }
+    Set-JobProgress -1 'Проверка winget...'
+    if (Test-WingetWorks) { Write-Log 'winget работает - чинить нечего' 'ok'; return $true }
+    Write-Log 'winget не отвечает как надо - сбрасываю источники...'
+    [void](Invoke-Winget -Arguments 'source reset --force' -TimeoutSec 180 -Quiet)
+    [void](Invoke-Winget -Arguments 'source update' -TimeoutSec 300 -Quiet)
+    if (Test-WingetWorks) { Write-Log 'winget починен (источники сброшены)' 'ok'; Add-History -Kind 'app' -Name 'winget: сброшены источники'; return $true }
+    if (Test-JobCancel) { return $false }
+    Write-Log 'Не помогло - переустанавливаю winget...' 'warn'
+    $ok = Install-WingetClient -Force
+    if ($ok -and -not (Test-WingetWorks)) {
+        Write-Log 'winget переустановлен, но всё ещё не отвечает. Перезагрузите ПК; если не поможет - проверьте интернет и время на часах.' 'warn'
+        return $false
+    }
+    return $ok
 }

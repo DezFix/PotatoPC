@@ -12,6 +12,13 @@ function Build-Page_tweaks {
     $ui.Search = New-TextInput -Placeholder 'Поиск по твикам' -Width 260
     $ui.Search.Add_TextChanged({ Update-TweakFilter })
     $reload = New-Button -Text 'Обновить' -Icon 'refresh' -ToolTip 'Перечитать папку scripts (например, после добавления плагина)' -OnClick { Initialize-TweakList -Reload }
+    $setBtn = New-Button -Text 'Набор' -Icon 'save' -ToolTip 'Сохранить отмеченные твики в файл или загрузить набор - чтобы настроить другие ПК так же' -OnClick {
+        Show-ActionMenu -Anchor $this -Items @(
+            @{ Text = 'Сохранить отмеченные в файл…'; OnClick = { Export-TweakSet } }
+            @{ Text = 'Загрузить набор из файла…'; OnClick = { Import-TweakSet } }
+        )
+    }
+    $setBtn.Margin = New-Thickness 0, 0, 10, 0
     $ab = New-ActionBar
     $ui.Bar = $ab
     $ui.RpChk = New-CheckBox -Text 'Точка восстановления' -Checked $true -ToolTip 'Создать точку восстановления Windows перед изменениями'
@@ -34,7 +41,7 @@ function Build-Page_tweaks {
     $ui.ApplyBtn = New-Button -Text 'Применить' -Icon 'play' -Kind Primary -OnClick { Start-TweakApply }
     foreach ($x in @($ui.RpChk, $ui.RebootChk, $ui.PowerBtn, $ui.ApplyBtn)) { $x.Margin = New-Thickness 22, 0, 0, 0; $x.VerticalAlignment = 'Center'; [void]$ab.Right.Children.Add($x) }
     $ui.PowerBtn.Margin = New-Thickness 8, 0, 0, 0
-    $L = New-PageLayout -Title 'Твики' -Subtitle 'Каждый твик - отдельный скрипт-плагин. Отметьте нужные и примените.' -HeaderRight @($ui.Search, $reload) -ActionBar $ab.Root
+    $L = New-PageLayout -Title 'Твики' -Subtitle 'Каждый твик - отдельный скрипт-плагин. Отметьте нужные и примените.' -HeaderRight @($ui.Search, $setBtn, $reload) -ActionBar $ab.Root
     $ui.Body = $L.Body
     $ui.Scroll = $L.Scroll
 
@@ -77,6 +84,7 @@ function Show-Page_tweaks {
     # Твики могли применить с других страниц (Главная, Защита) - перечитываем отметки «✓ применено».
     if ($script:TweakListStale -and $script:TwUi) { $script:TweakListStale = $false; Initialize-TweakList }
     if ($Arg -and $Arg.Preset) { Select-TweakPreset -Preset $Arg.Preset }
+    if ($Arg -and $Arg.SetFile) { Import-TweakSet -Source $Arg.SetFile }
     if ($Arg -and $Arg.Category) { Set-TweakFilter -Filter $Arg.Category }
     if (-not $script:PluginStatesStamp -or ((Get-Date) - $script:PluginStatesStamp).TotalMinutes -gt 2) { Update-TweakStates }
 }
@@ -135,6 +143,9 @@ function Initialize-TweakList {
             if (-not $p.UndoId) { $ub.IsEnabled = $false; $ub.Opacity = 0.35 }
             [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($ub, $true)
             $right += $ub
+            $what = New-Button -Text '' -Icon 'info' -Kind Ghost -Tag $p.Id -ToolTip 'Что именно меняет этот твик' -OnClick { Show-TweakChanges -Id $this.Tag }
+            $what.Content.Children[1].Visibility = 'Collapsed'
+            $right += $what
             $code = New-Button -Text '' -Icon 'term' -Kind Ghost -Tag $p.Path -ToolTip 'Показать код скрипта' -OnClick { Start-Process notepad.exe -ArgumentList ('"' + $this.Tag + '"') }
             $code.Content.Children[1].Visibility = 'Collapsed'
             $right += $code
@@ -284,4 +295,117 @@ function Start-TweakUndo {
         Initialize-TweakList
         Update-TweakStates
     } | Out-Null
+}
+
+# --- Что меняет твик ---
+
+function Show-TweakChanges {
+    param([string]$Id)
+    $r = $script:TwUi.Rows[$Id]
+    if (-not $r) { return }
+    $p = $r.Plugin
+    $c = Get-PluginChanges -Path $p.Path
+    $u = if ($p.UndoId) { Get-UndoPlugin -Id $p.Id } else { $null }
+    $script:TwChanges = @{ P = $p; C = $c; U = $u }
+    [void](Show-FormDialog -Title $p.Name -Width 620 -OkText 'Понятно' -OnOk { $true } -Build {
+        param($f)
+        $x = $script:TwChanges
+        $add = {
+            param($title, $items, [int]$max = 40)
+            $items = @($items)
+            if ($items.Count -eq 0) { return }
+            [void]$f.Children.Add((New-Text -Text $title -Size 13 -Weight 'SemiBold' -Margin (0, 10, 0, 4)))
+            $txt = (@($items | Select-Object -First $max | ForEach-Object { '•  ' + $_ }) -join "`n")
+            if ($items.Count -gt $max) { $txt += "`n…и ещё " + ($items.Count - $max) }
+            $t = New-Text -Text $txt -Size 12 -Color 'Muted' -Wrap
+            $t.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas, Segoe UI')
+            [void]$f.Children.Add($t)
+        }
+        if ($x.P.Desc) { [void]$f.Children.Add((New-Text -Text $x.P.Desc -Size 13 -Wrap -Margin (0, 0, 0, 4))) }
+        $c = $x.C
+        & $add 'Значения реестра' $c.Values
+        & $add 'Разделы реестра (значения задаются в цикле)' $c.Keys
+        & $add 'Службы' $c.Services
+        & $add 'Задачи планировщика' $c.Tasks
+        & $add 'Приложения' $c.Apps
+        & $add 'Команды Windows' $c.Commands
+        $none = -not (@($c.Values).Count + @($c.Keys).Count + @($c.Services).Count + @($c.Tasks).Count + @($c.Apps).Count + @($c.Commands).Count)
+        if ($none) { [void]$f.Children.Add((New-Text -Text 'По тексту скрипта не удалось перечислить изменения - посмотрите его код (кнопка рядом).' -Size 12 -Color 'Muted' -Wrap -Margin (0, 10, 0, 0))) }
+        $undo = if ($x.U) { 'Откат: ' + $x.U.Name + $(if ($x.U.Desc) { ' - ' + $x.U.Desc } else { '' }) } else { 'Отката нет - это разовое действие.' }
+        if ($x.U -and $c.Snapshot) { $undo += ' Перед изменением PotatoPC запоминает, как было, и откат вернёт именно это.' }
+        [void]$f.Children.Add((New-Text -Text $undo -Size 12 -Color $(if ($x.U) { 'Ok' } else { 'Warn' }) -Wrap -Margin (0, 12, 0, 0)))
+    })
+}
+
+# --- Набор твиков в файле: настроить другие ПК так же ---
+
+function Export-TweakSet {
+    $ui = $script:TwUi
+    $sel = @($ui.Rows.Values | Where-Object { $_.Check.IsChecked } | ForEach-Object { $_.Plugin } | Sort-Object CatNum, Num)
+    if ($sel.Count -eq 0) { Show-Info -Message 'Сначала отметьте твики, которые нужно сохранить (можно пресетом).' -Title 'Набор твиков'; return }
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Title = 'Сохранить набор твиков'
+    $dlg.Filter = 'Набор PotatoPC (*.json)|*.json'
+    $dlg.FileName = 'PotatoPC-набор-' + (Get-Date -Format 'yyyy-MM-dd') + '.json'
+    if (-not $dlg.ShowDialog($script:Window)) { return }
+    $data = [ordered]@{
+        PotatoPC = 'tweaks'; Version = 1; Created = (Get-Date -Format 's'); Computer = $env:COMPUTERNAME
+        Tweaks = @($sel | ForEach-Object { [ordered]@{ Id = $_.Id.Replace('\', '/'); Name = $_.Name } })
+    }
+    try {
+        [System.IO.File]::WriteAllText($dlg.FileName, (ConvertTo-Json -InputObject $data -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+        Write-Log ('Набор сохранён (' + $sel.Count + ' твиков): ' + $dlg.FileName) 'ok'
+        Show-Info -Message ('Сохранено твиков: ' + $sel.Count + "`n`n" + $dlg.FileName + "`n`nНа другом ПК: «Набор» → «Загрузить набор из файла…», проверьте отметки и нажмите «Применить».") -Title 'Набор твиков'
+    } catch { Show-Info -Message ('Не удалось сохранить: ' + $_.Exception.Message) -Title 'Набор твиков' -Icon 'Error' }
+}
+
+function Read-TweakSetFile {
+    # Текст набора из файла или по ссылке https (для запуска с $env:POTATOPC_TWEAKS).
+    param([string]$Source)
+    if ($Source -match '^(?i)https://') {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        return [string](Invoke-WebRequest -Uri $Source -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content
+    }
+    if ($Source -match '^(?i)[a-z]+://') { throw 'набор по ссылке - только https' }
+    return [System.IO.File]::ReadAllText($Source, [System.Text.Encoding]::UTF8)
+}
+
+function Import-TweakSet {
+    # Только отмечает твики из набора - применяет человек сам, кнопкой «Применить».
+    param([string]$Source = '')
+    $ui = $script:TwUi
+    if ($ui.Running) { Show-Info -Message 'Дождитесь, пока закончатся текущие изменения.' -Title 'Набор твиков'; return }
+    if (-not $Source) {
+        $dlg = New-Object Microsoft.Win32.OpenFileDialog
+        $dlg.Title = 'Загрузить набор твиков'
+        $dlg.Filter = 'Набор PotatoPC (*.json)|*.json|Все файлы (*.*)|*.*'
+        if (-not $dlg.ShowDialog($script:Window)) { return }
+        $Source = $dlg.FileName
+    }
+    try {
+        $j = (Read-TweakSetFile -Source $Source) | ConvertFrom-Json -ErrorAction Stop
+        if ([string]$j.PotatoPC -ne 'tweaks' -or $null -eq $j.Tweaks) { throw 'это не набор твиков PotatoPC' }
+    } catch { Show-Info -Message ('Набор не прочитан: ' + $_.Exception.Message + "`n`n" + $Source) -Title 'Набор твиков' -Icon 'Warning'; return }
+    # Твик ищем по пути, а если раздел переименовали - по имени файла.
+    $byFile = @{}
+    foreach ($r in $ui.Rows.Values) { $byFile[$r.Plugin.FileName.ToLowerInvariant()] = $r }
+    foreach ($r in $ui.Rows.Values) { $r.Check.IsChecked = $false }
+    $n = 0; $missing = @(); $na = @()
+    foreach ($t in @($j.Tweaks)) {
+        $id = ([string]$t.Id).Replace('/', '\')
+        $name = if ($t.Name) { [string]$t.Name } else { $id }
+        $r = $ui.Rows[$id]
+        if (-not $r) { $r = $byFile[([System.IO.Path]::GetFileName($id)).ToLowerInvariant()] }
+        if (-not $r) { $missing += $name; continue }
+        if (-not $r.Plugin.Applicable) { $na += $r.Plugin.Name; continue }
+        $r.Check.IsChecked = $true; $n++
+    }
+    foreach ($k in $ui.PresetChips.Keys) { Set-ChipActive -Button $ui.PresetChips[$k] -Active $false }
+    Set-TweakFilter -Filter 'all'
+    Update-TweakSelection
+    Write-Log ('Набор загружен: отмечено ' + $n + ' твиков. Проверьте список и нажмите «Применить».') 'ok'
+    $msg = 'Отмечено твиков: ' + $n + '. Проверьте список и нажмите «Применить».'
+    if ($na.Count) { $msg += "`n`nНе подходят для этой Windows:`n  • " + ($na -join "`n  • ") }
+    if ($missing.Count) { $msg += "`n`nНет в этой версии PotatoPC (пропущены):`n  • " + ($missing -join "`n  • ") }
+    if ($na.Count -or $missing.Count) { Show-Info -Message $msg -Title 'Набор твиков' }
 }

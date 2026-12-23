@@ -14,6 +14,13 @@ function T([string]$s) { return [regex]::Unescape($s) }
 #   $env:POTATOPC_BRANCH='name'; irm https://raw.githubusercontent.com/DezFix/PotatoPC/name/menu.ps1 | iex
 $Branch = 'main'
 if ($env:POTATOPC_BRANCH -and $env:POTATOPC_BRANCH -match '^[A-Za-z0-9._/-]{1,100}$') { $Branch = $env:POTATOPC_BRANCH }
+# Open the Tweaks page with tweaks already ticked (nothing is applied without the user):
+#   $env:POTATOPC_PRESET='office'                    - potato | office | game
+#   $env:POTATOPC_TWEAKS='D:\set.json' or 'https://...' - a set saved by "Set -> Save"
+$StartPreset = ''
+if ($env:POTATOPC_PRESET -and $env:POTATOPC_PRESET -match '^(?i)(potato|office|game)$') { $StartPreset = $env:POTATOPC_PRESET.ToLowerInvariant() }
+$StartTweaks = ''
+if ($env:POTATOPC_TWEAKS -and $env:POTATOPC_TWEAKS -match '^[^"''`$;]{1,400}$') { $StartTweaks = $env:POTATOPC_TWEAKS }
 $RemoteMenuUrl = 'https://raw.githubusercontent.com/DezFix/PotatoPC/' + $Branch + '/menu.ps1'
 $RemoteZipUrl  = 'https://codeload.github.com/DezFix/PotatoPC/zip/refs/heads/' + $Branch
 
@@ -23,11 +30,15 @@ $isSta = [System.Threading.Thread]::CurrentThread.GetApartmentState() -eq 'STA'
 $isDesktopPs = $PSVersionTable.PSEdition -ne 'Core'
 if (-not ($isAdmin -and $isSta -and $isDesktopPs)) {
     $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    # The elevated process does not inherit our environment: pass the settings explicitly.
+    $envSet = ''
+    if ($StartPreset) { $envSet += '$env:POTATOPC_PRESET=''' + $StartPreset + '''; ' }
+    if ($StartTweaks) { $envSet += '$env:POTATOPC_TWEAKS=''' + $StartTweaks + '''; ' }
     $argLine = if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
-        '-STA -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '"'
+        if ($envSet) { '-STA -NoProfile -ExecutionPolicy Bypass -Command "' + $envSet + '& ''' + $PSCommandPath.Replace("'", "''") + '''"' }
+        else { '-STA -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '"' }
     } else {
-        # The elevated process does not inherit our environment: pass the branch explicitly.
-        '-STA -NoProfile -ExecutionPolicy Bypass -Command "$env:POTATOPC_BRANCH=''' + $Branch + '''; irm ''' + $RemoteMenuUrl + ''' | iex"'
+        '-STA -NoProfile -ExecutionPolicy Bypass -Command "' + $envSet + '$env:POTATOPC_BRANCH=''' + $Branch + '''; irm ''' + $RemoteMenuUrl + ''' | iex"'
     }
     try {
         if ($isAdmin) { Start-Process -FilePath $ps -ArgumentList $argLine }
@@ -214,7 +225,9 @@ $script:Window.Add_Loaded({
     Write-Log ('PotatoPC ' + $AppVersion + ' (' + $BuildTag + (T ') \u00b7 ') + $WinInfo.Name + (T ' \u0441\u0431\u043e\u0440\u043a\u0430 ') + $WinInfo.Build + $(if ($PortableMode) { (T ' \u00b7 \u043f\u043e\u0440\u0442\u0430\u0442\u0438\u0432\u043d\u044b\u0439 \u0440\u0435\u0436\u0438\u043c') } else { '' }))
     Write-Log ((T '\u041f\u0430\u043f\u043a\u0430 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044f: ') + $AppRoot)
     $start = if ($script:Pages.Contains('home')) { 'home' } else { @($script:Pages.Keys)[0] }
-    Show-Page -Id $start
+    if (($StartPreset -or $StartTweaks) -and $script:Pages.Contains('tweaks')) {
+        Show-Page -Id 'tweaks' -Arg @{ Preset = $StartPreset; SetFile = $StartTweaks }
+    } else { Show-Page -Id $start }
     if (Get-Command Start-PotatoRunCleanup -ErrorAction SilentlyContinue) { try { Start-PotatoRunCleanup } catch {} }
 })
 

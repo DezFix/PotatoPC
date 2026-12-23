@@ -234,6 +234,68 @@ function Invoke-PluginBatch {
     return @{ Ok = $ok; Fail = $fail; Failed = $failed }
 }
 
+function Get-PluginChanges {
+    <#
+      Что меняет скрипт твика - по его тексту, без запуска: значения реестра, службы,
+      задачи планировщика, приложения и системные команды. Это подсказка для человека:
+      пути из переменных и циклов разбираются не всегда, тогда показываем раздел реестра.
+    #>
+    param([string]$Path)
+    $out = @{ Values = @(); Keys = @(); Services = @(); Tasks = @(); Apps = @(); Commands = @(); Snapshot = $false }
+    try { $src = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) } catch { return $out }
+    # Без комментариев и шапки: токенизатор PowerShell знает, где комментарий, а где строка.
+    $errs = $null
+    $tokens = @([System.Management.Automation.PSParser]::Tokenize($src, [ref]$errs))
+    $sb = New-Object System.Text.StringBuilder
+    $pos = 0
+    foreach ($t in $tokens) {
+        if ($t.Type -ne 'Comment') { continue }
+        [void]$sb.Append($src.Substring($pos, $t.Start - $pos)); $pos = $t.Start + $t.Length
+    }
+    [void]$sb.Append($src.Substring($pos))
+    $code = $sb.ToString()
+    $strings = @($tokens | Where-Object { $_.Type -eq 'String' } | ForEach-Object { [string]$_.Content })
+    $out.Snapshot = $code -match 'Save-Snapshot\s+'
+    $hk = '(?:HKLM|HKCU|HKCR|HKU|HKEY_[A-Z_]+):?\\[^"''\r\n]+'
+    # Переменные с путями реестра: $k = "HKLM:\..."
+    $vars = @{}
+    foreach ($m in [regex]::Matches($code, '(?m)\$(\w+)\s*=\s*["''](' + $hk + ')["'']')) { $vars[$m.Groups[1].Value] = $m.Groups[2].Value }
+    $vals = New-Object System.Collections.ArrayList
+    $seen = @{}
+    $addVal = {
+        param($p, $n, $v)
+        $key = ($p + '|' + $n).ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { return }
+        $seen[$key] = $true
+        [void]$vals.Add((($p -replace '\$\w+', '*') + '  →  ' + $n + $(if ($v -ne '') { ' = ' + $v } else { '' })))
+    }
+    # "путь", "имя", значение - и в Set-Reg, и в массивах @("путь", 'имя', 1).
+    foreach ($m in [regex]::Matches($code, '["''](' + $hk + ')["'']\s*,?\s*["'']([^"''\r\n]+)["'']\s*,?\s*(-?\d+|["''][^"''\r\n]*["''])?')) {
+        & $addVal $m.Groups[1].Value $m.Groups[2].Value ([string]$m.Groups[3].Value).Trim('"', "'")
+    }
+    foreach ($m in [regex]::Matches($code, '(?:Set-Reg|Set-ItemProperty\s+(?:-LiteralPath|-Path)?)\s+\$(\w+)\s+(?:-Name\s+)?["'']([^"''\r\n]+)["'']\s*(?:-Value\s+)?(-?\d+|["''][^"''\r\n]*["''])?')) {
+        if ($vars.ContainsKey($m.Groups[1].Value)) { & $addVal $vars[$m.Groups[1].Value] $m.Groups[2].Value ([string]$m.Groups[3].Value).Trim('"', "'") }
+    }
+    $out.Values = @($vals)
+    $covered = @($vals | ForEach-Object { ($_ -split '  →  ')[0].ToLowerInvariant() })
+    $out.Keys = @([regex]::Matches($code, $hk) | ForEach-Object { $_.Value.TrimEnd('\') -replace '\$\w+', '*' } | Where-Object { $covered -notcontains $_.ToLowerInvariant() } | Select-Object -Unique)
+    # Службы: строки скрипта, которые совпадают с именами служб этого ПК (если скрипт вообще трогает службы).
+    if ($code -match '(?i)Set-Service|Stop-Service|sc(\.exe)?\s+config|\\Services\\') {
+        $names = @{}
+        try { foreach ($s in @(Get-Service -ErrorAction SilentlyContinue)) { $names[$s.Name.ToLowerInvariant()] = $s.DisplayName } } catch {}
+        $out.Services = @($strings | Where-Object { $_ -match '^[\w\.\-]{3,60}$' -and $names.ContainsKey($_.ToLowerInvariant()) } | Select-Object -Unique | ForEach-Object { $_ + ' (' + $names[$_.ToLowerInvariant()] + ')' })
+    }
+    $out.Tasks = @(@([regex]::Matches($code, '(?i)-TaskName\s+["'']([^"'']+)["'']') | ForEach-Object { $_.Groups[1].Value }) + @([regex]::Matches($code, '(?i)/tn\s+\\?["'']?([^"''\r\n]+?)\\?["'']?(\s|$)') | ForEach-Object { $_.Groups[1].Value }) + @($strings | Where-Object { $_ -match '^\\Microsoft\\Windows\\.+' }) | Select-Object -Unique)
+    if ($code -match '(?i)Appx') {
+        $out.Apps = @($strings | Where-Object { $_ -match '^\*?[A-Za-z][\w]*\.[\w\.\*]+$' -and $_ -notmatch '(?i)\.(ps1|exe|dll|json|txt|cpl|msc|log)$' -and $_ -notmatch '^(?i)(HK|System\.|Microsoft\.Win32|Microsoft\.PowerShell)' } | Select-Object -Unique)
+    }
+    # Команды: прямой вызов или обёртка вида Invoke-Powercfg. Вызов самой обёртки (@PcArgs) пропускаем.
+    $out.Commands = @([regex]::Matches($code, '(?im)^\s*(?:\$\w+\s*=\s*)?(?:\(\s*)?(?:&\s*)?(?:Invoke-)?["'']?(powercfg|bcdedit|dism|netsh|fsutil|reg|sc|schtasks|wevtutil|compact)(?:\.exe)?["'']?\s+([^\r\n|;>)]{1,90})') |
+        Where-Object { $_.Groups[2].Value -notmatch '^\s*[@$]\w+\s*\d?\s*$' } |
+        ForEach-Object { ($_.Groups[1].Value.ToLowerInvariant() + ' ' + ($_.Groups[2].Value -replace '\s+\d$', '')).Trim() } | Select-Object -Unique -First 12)
+    return $out
+}
+
 function Get-UndoPlugin {
     # Откат одного твика (или $null, если у твика его нет - разовое действие).
     param([string]$Id)

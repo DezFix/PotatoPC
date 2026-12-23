@@ -20,7 +20,41 @@ function Get-RepairTools {
         @{ Id = 'time'; Title = 'Синхронизировать часы'; Desc = 'Когда время уплывает или сайты пишут «сертификат недействителен»: перезапускает службу времени и сверяет часы с сервером'; Icon = 'clock' }
         @{ Id = 'print'; Title = 'Очистить зависшую очередь печати'; Desc = 'Когда документ застрял и принтер ничего не печатает: перезапускает диспетчер печати и удаляет зависшие задания'; Icon = 'file' }
         @{ Id = 'devices'; Title = 'Перезапустить устройства с ошибками'; Desc = 'Всё, что в Диспетчере устройств с жёлтым знаком: выключает и включает заново'; Icon = 'chip' }
+        @{ Id = 'winget'; Title = 'Починить winget'; Desc = 'Когда установка и обновление программ на вкладке «Программы» пишут об ошибке: сбрасывает источники winget, а если не помогло - переустанавливает его с официального GitHub Microsoft'; Icon = 'box' }
     )
+}
+
+function Get-ClassicPanels {
+    $sys = Join-Path $env:WINDIR 'System32'
+    return @(
+        @{ Id = 'control'; Title = 'Панель управления'; Cmd = 'control.exe'; File = (Join-Path $sys 'control.exe'); Args = '' }
+        @{ Id = 'appwiz'; Title = 'Программы и компоненты'; Cmd = 'appwiz.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'appwiz.cpl' }
+        @{ Id = 'features'; Title = 'Компоненты Windows'; Cmd = 'optionalfeatures.exe'; File = (Join-Path $sys 'OptionalFeatures.exe'); Args = '' }
+        @{ Id = 'ncpa'; Title = 'Сетевые подключения'; Cmd = 'ncpa.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'ncpa.cpl' }
+        @{ Id = 'sysdm'; Title = 'Свойства системы'; Cmd = 'sysdm.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'sysdm.cpl' }
+        @{ Id = 'power'; Title = 'Электропитание'; Cmd = 'powercfg.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'powercfg.cpl' }
+        @{ Id = 'sound'; Title = 'Звук'; Cmd = 'mmsys.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'mmsys.cpl' }
+        @{ Id = 'mouse'; Title = 'Мышь'; Cmd = 'main.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'main.cpl' }
+        @{ Id = 'printers'; Title = 'Устройства и принтеры'; Cmd = 'control printers'; File = (Join-Path $sys 'control.exe'); Args = 'printers' }
+        @{ Id = 'devmgmt'; Title = 'Диспетчер устройств'; Cmd = 'devmgmt.msc'; File = (Join-Path $sys 'mmc.exe'); Args = 'devmgmt.msc' }
+        @{ Id = 'diskmgmt'; Title = 'Управление дисками'; Cmd = 'diskmgmt.msc'; File = (Join-Path $sys 'mmc.exe'); Args = 'diskmgmt.msc' }
+        @{ Id = 'compmgmt'; Title = 'Управление компьютером'; Cmd = 'compmgmt.msc'; File = (Join-Path $sys 'mmc.exe'); Args = 'compmgmt.msc' }
+        @{ Id = 'services'; Title = 'Службы'; Cmd = 'services.msc'; File = (Join-Path $sys 'mmc.exe'); Args = 'services.msc' }
+        @{ Id = 'firewall'; Title = 'Брандмауэр'; Cmd = 'firewall.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'firewall.cpl' }
+        @{ Id = 'restore'; Title = 'Восстановление системы'; Cmd = 'rstrui.exe'; File = (Join-Path $sys 'rstrui.exe'); Args = '' }
+        @{ Id = 'users'; Title = 'Учётные записи'; Cmd = 'netplwiz'; File = (Join-Path $sys 'Netplwiz.exe'); Args = '' }
+        @{ Id = 'region'; Title = 'Язык и регион'; Cmd = 'intl.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'intl.cpl' }
+        @{ Id = 'datetime'; Title = 'Дата и время'; Cmd = 'timedate.cpl'; File = (Join-Path $sys 'control.exe'); Args = 'timedate.cpl' }
+    )
+}
+
+function Open-ClassicPanel {
+    param([string]$Id)
+    $c = @(Get-ClassicPanels | Where-Object { $_.Id -eq $Id })[0]
+    if (-not $c) { return }
+    try {
+        if ($c.Args) { Start-Process -FilePath $c.File -ArgumentList $c.Args -ErrorAction Stop } else { Start-Process -FilePath $c.File -ErrorAction Stop }
+    } catch { Write-Log ('Не открылось «' + $c.Title + '»: ' + $_.Exception.Message) 'warn' }
 }
 
 function Initialize-PotatoAudio {
@@ -423,6 +457,7 @@ function Invoke-RepairTool {
             if ($list.Count -and -not $left.Count) { Write-Log 'Все устройства работают' 'ok' }
             elseif ($left.Count) { Write-Log ('Остались с ошибкой: ' + (($left | ForEach-Object { $_.Name }) -join ', ')) 'warn'; $ok = $false }
         }
+        'winget' { $ok = Repair-WingetClient }
     }
     $tt = @(Get-RepairTools | Where-Object { $_.Id -eq $Id })[0]
     Add-History -Kind 'service' -Name ('Обслуживание: ' + $(if ($tt) { $tt.Title } else { $Id })) -Result $(if ($ok) { 'ok' } else { 'fail' })
@@ -711,21 +746,39 @@ function Build-Page_service {
     [void]$L.Body.Children.Add($sec.Root)
 
     # Починки «если сломалось»: скрипты из scripts\_fixes, у каждого есть возврат (*.undo.ps1).
+    # Полезные настройки Windows (scripts\_extras) - тот же механизм «сделать / вернуть».
     $ui.Fix = @{}
-    $fixes = @(Get-FixScripts)
-    if ($fixes.Count -gt 0) {
-        $fs = New-Section -Title 'Если что-то сломалось после обновления'
+    $allFix = @(Get-FixScripts)
+    foreach ($grp in @(@{ Folder = '_fixes'; Title = 'Если что-то сломалось после обновления'; Tip = 'Вернуть как было до исправления' }, @{ Folder = '_extras'; Title = 'Полезные настройки Windows'; Tip = 'Вернуть как было' })) {
+        $fixes = @($allFix | Where-Object { $_.Folder -eq $grp.Folder })
+        if ($fixes.Count -eq 0) { continue }
+        $fs = New-Section -Title $grp.Title
         foreach ($f in $fixes) {
             $st = New-Text -Text '' -Size 11 -Color 'Ok' -Margin (0, 0, 10, 0)
             $st.VerticalAlignment = 'Center'
-            $run = New-Button -Text 'Исправить' -Kind Small -Tag $f.Id -OnClick { Start-Fix -Id $this.Tag }
-            $back = New-Button -Text 'Вернуть' -Kind Small -Tag $f.Id -ToolTip 'Вернуть как было до исправления' -OnClick { Start-Fix -Id $this.Tag -Undo }
+            $run = New-Button -Text $f.RunText -Kind Small -Tag $f.Id -OnClick { Start-Fix -Id $this.Tag }
+            $back = New-Button -Text $f.BackText -Kind Small -Tag $f.Id -ToolTip $grp.Tip -OnClick { Start-Fix -Id $this.Tag -Undo }
             $back.Margin = New-Thickness 8, 0, 0, 0
+            $back.IsEnabled = $false
             $ui.Fix[$f.Id] = @{ Status = $st; Undo = $back }
-            [void]$fs.Body.Children.Add((New-Row -Left (New-IconTile -Icon $f.Icon) -Main (New-TitleBlock -Title $f.Name -Sub $f.Desc) -Right @($st, $run, $back)))
+            $tb = New-TitleBlock -Title $f.Name -Sub $f.Desc
+            $tb.Children[1].TextWrapping = 'Wrap'
+            [void]$fs.Body.Children.Add((New-Row -Left (New-IconTile -Icon $f.Icon) -Main $tb -Right @($st, $run, $back)))
         }
         [void]$L.Body.Children.Add($fs.Root)
     }
+
+    # Классические панели Windows: в Windows 11 до них всё труднее добраться через Параметры.
+    $cs = New-Section -Title 'Классические панели Windows'
+    [void]$cs.Body.Children.Add((New-Text -Text 'Старые окна настроек, до которых в новых Параметрах не добраться или долго искать.' -Size 12 -Color 'Muted' -Wrap -Margin (16, 0, 16, 10)))
+    $cw = New-Object System.Windows.Controls.WrapPanel
+    $cw.Margin = New-Thickness 16, 0, 16, 10
+    foreach ($c in (Get-ClassicPanels)) {
+        $b = New-Button -Text $c.Title -Kind Chip -Tag $c.Id -ToolTip $c.Cmd -OnClick { Open-ClassicPanel -Id $this.Tag }
+        [void]$cw.Children.Add($b)
+    }
+    [void]$cs.Body.Children.Add($cw)
+    [void]$L.Body.Children.Add($cs.Root)
 
     # Расписание
     $ui.MaintToggle = New-Toggle -OnClick { Switch-Maintenance -On ([bool]$this.IsChecked) }
@@ -815,33 +868,49 @@ function Show-Page_service {
 }
 
 function Get-FixScripts {
-    # Разовые починки: scripts\_fixes\<имя>.ps1 и возврат <имя>.undo.ps1. Шапка как у твика.
-    $dir = Join-Path $ScriptsFolder '_fixes'
+    # Разовые починки (scripts\_fixes) и полезные настройки (scripts\_extras): <имя>.ps1 и
+    # возврат <имя>.undo.ps1. Шапка как у твика, плюс # RUN: / # BACK: - надписи на кнопках.
     $list = @()
-    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undo.ps1' } | Sort-Object Name)) {
-        $h = Read-PluginHeader -Path $f.FullName
-        $undo = Join-Path $dir ($f.BaseName + '.undo.ps1')
-        $icon = [string]$h['ICON']
-        if (-not $script:IconPaths.ContainsKey($icon)) { $icon = 'wrench' }
-        $list += [pscustomobject]@{
-            Id = $f.BaseName; Path = $f.FullName; UndoPath = $(if (Test-Path -LiteralPath $undo) { $undo } else { '' })
-            Name = [string]$h['NAME']; Desc = [string]$h['DESC']; Icon = $icon; Check = [string]$h['CHECK']; Timeout = 300
+    foreach ($folder in @('_fixes', '_extras')) {
+        $dir = Join-Path $ScriptsFolder $folder
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undo.ps1' } | Sort-Object Name)) {
+            $h = Read-PluginHeader -Path $f.FullName
+            $undo = Join-Path $dir ($f.BaseName + '.undo.ps1')
+            $icon = [string]$h['ICON']
+            if (-not $script:IconPaths.ContainsKey($icon)) { $icon = 'wrench' }
+            $timeout = 300
+            if ([string]$h['TIMEOUT'] -match '^\d+$') { $timeout = [int]$h['TIMEOUT'] }
+            $extra = $folder -eq '_extras'
+            $runText = [string]$h['RUN']; if (-not $runText) { $runText = if ($extra) { 'Включить' } else { 'Исправить' } }
+            $backText = [string]$h['BACK']; if (-not $backText) { $backText = if ($extra) { 'Выключить' } else { 'Вернуть' } }
+            $list += [pscustomobject]@{
+                Id = $f.BaseName; Path = $f.FullName; UndoPath = $(if (Test-Path -LiteralPath $undo) { $undo } else { '' })
+                Name = [string]$h['NAME']; Desc = [string]$h['DESC']; Icon = $icon; Check = [string]$h['CHECK']; Timeout = $timeout
+                Folder = $folder; RunText = $runText; BackText = $backText; OnText = $(if ($extra) { '✓ включено' } else { '✓ исправлено' })
+            }
         }
     }
     return $list
 }
 
 function Update-FixStates {
+    # Проверки (реестр, планировщик, bcdedit) - в фоне, чтобы вкладка не подвисала.
     $ui = $script:SvUi
     if (-not $ui -or -not $ui.Fix) { return }
-    foreach ($f in @(Get-FixScripts)) {
-        $r = $ui.Fix[$f.Id]
-        if (-not $r) { continue }
-        $on = $false
-        if ($f.Check) { try { $on = [bool](& ([scriptblock]::Create($f.Check))) } catch {} }
-        $r.Status.Text = if ($on) { '✓ исправлено' } else { '' }
-        $r.Undo.IsEnabled = $on -and [bool]$f.UndoPath
-    }
+    $list = @(Get-FixScripts | Where-Object { $_.Check })
+    if ($list.Count -eq 0) { return }
+    Start-BgTask -Name 'Проверка настроек' -Silent -Vars @{ P = $list } -Script { Get-PluginStates -Plugins $P } -OnDone {
+        param($states)
+        $ui = $script:SvUi
+        if (-not $states -or -not $ui) { return }
+        foreach ($f in @(Get-FixScripts)) {
+            $r = $ui.Fix[$f.Id]
+            if (-not $r) { continue }
+            $on = ($states[$f.Id] -eq $true)
+            $r.Status.Text = if ($on) { $f.OnText } else { '' }
+            $r.Undo.IsEnabled = $on -and [bool]$f.UndoPath
+        }
+    } | Out-Null
 }
 
 function Start-Fix {
@@ -850,8 +919,8 @@ function Start-Fix {
     if (-not $f) { return }
     $path = if ($Undo) { $f.UndoPath } else { $f.Path }
     if (-not $path) { return }
-    $msg = if ($Undo) { 'Вернуть как было?' + "`n`n  • " + $f.Name } else { $f.Name + '?' + "`n`n" + $f.Desc }
-    if (-not (Show-Confirm -Message $msg -Title 'Обслуживание' -Warning:(-not $Undo))) { return }
+    $msg = if ($Undo) { $(if ($f.Folder -eq '_extras') { $f.BackText + '?' } else { 'Вернуть как было?' }) + "`n`n  • " + $f.Name } else { $f.Name + '?' + "`n`n" + $f.Desc }
+    if (-not (Show-Confirm -Message $msg -Title 'Обслуживание' -Warning:(-not $Undo -and $f.Folder -ne '_extras'))) { return }
     $p = [pscustomobject]@{ Path = $path; Name = $f.Name; Timeout = $f.Timeout }
     $title = $(if ($Undo) { 'Возврат: ' } else { '' }) + $f.Name
     Start-BgTask -Name $title -Vars @{ P = $p; T = $title } -Script {

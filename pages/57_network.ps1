@@ -1067,12 +1067,57 @@ function Set-NetDnsSection {
         $btn = if ($active) { New-Badge 'сейчас' 'ok' } else { New-Button -Text 'Включить' -Kind Small -Tag $k -OnClick { Set-DnsPreset -Key $this.Tag } }
         [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title $p.Name -Sub $(if ($p.V4.Count) { $p.V4 -join ', ' } else { 'DNS выдаёт роутер или провайдер' })) -Right @($btn) -Padding (16, 8, 12, 8)))
     }
+    $fast = New-Button -Text 'Подобрать' -Icon 'gauge' -Kind Small -OnClick { Start-DnsFastest }
+    [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title 'Самый быстрый из этих' -Sub 'PotatoPC замерит, какой DNS отвечает быстрее именно у вас, и включит его. Если быстрее всех DNS провайдера - останется он') -Right @($fast) -Padding (16, 8, 12, 8)))
 }
 
 function Set-DnsPreset {
     param([string]$Key)
     $p = $script:DnsPresets[$Key]
     Start-BgTask -Name 'Смена DNS' -Vars @{ V4 = $p.V4; N = $p.Name } -Script { Set-NetDnsServers -V4 $V4 -Name $N } -OnDone { Update-NetDns; Update-NetInfoTab } | Out-Null
+}
+
+function Find-FastestDns {
+    # Фон. Замер всех вариантов DNS: каждый сервер 3 раза, берётся лучшее время.
+    # Вариант «как у провайдера» замеряем по текущим серверам, только если сейчас стоит не наш
+    # пресет: иначе адрес DNS провайдера неизвестен.
+    param($Presets)
+    $cur = @(Get-DnsState | ForEach-Object { $_.Servers } | Where-Object { $_ } | Select-Object -Unique)
+    $known = @($Presets.Values | ForEach-Object { $_.V4 })
+    $isp = @($cur | Where-Object { $known -notcontains $_ } | Select-Object -First 2)
+    $res = @()
+    foreach ($k in $Presets.Keys) {
+        if (Test-JobCancel) { break }
+        $p = $Presets[$k]
+        $servers = if ($k -eq 'auto') { $isp } else { @($p.V4[0]) }
+        if ($servers.Count -eq 0) { continue }
+        $best = -1
+        for ($i = 0; $i -lt 3; $i++) {
+            foreach ($s in $servers) { $ms = Measure-DnsServer $s; if ($ms -ge 0 -and ($best -lt 0 -or $ms -lt $best)) { $best = $ms } }
+        }
+        Write-Log ('   ' + $p.Name + ': ' + $(if ($best -ge 0) { [string]$best + ' мс' } else { 'не ответил' }))
+        $res += @{ Key = $k; Ms = $best }
+    }
+    return $res
+}
+
+function Start-DnsFastest {
+    Start-BgTask -Name 'Подбор DNS' -Vars @{ Pr = $script:DnsPresets } -Script {
+        Write-Log 'Замеряю скорость ответа DNS...'
+        $r = @(Find-FastestDns -Presets $Pr | Where-Object { $_.Ms -ge 0 } | Sort-Object { $_.Ms })
+        if ($r.Count -eq 0) { Write-Log 'Ни один DNS не ответил - проверьте интернет. Настройки не менялись.' 'warn'; return $null }
+        $win = $r[0]
+        # DNS провайдера немного быстрее (до 10 мс) - всё равно берём защищающий: разница незаметна.
+        if ($win.Key -eq 'auto' -and $r.Count -gt 1 -and ($r[1].Ms - $win.Ms) -le 10) { $win = $r[1] }
+        $p = $Pr[$win.Key]
+        $cur = @(Get-DnsState | ForEach-Object { $_.Servers } | Where-Object { $_ })
+        # «Провайдер» побеждает только когда он сейчас и стоит (иначе его не замерить) - менять нечего.
+        $same = if ($win.Key -eq 'auto') { $true } else { $cur.Count -gt 0 -and @($cur | Where-Object { $p.V4 -notcontains $_ }).Count -eq 0 }
+        if ($same) { Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), он уже включён') 'ok'; return $win.Key }
+        Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), включаю') 'ok'
+        Set-NetDnsServers -V4 $p.V4 -Name $p.Name
+        return $win.Key
+    } -OnDone { Update-NetDns; Update-NetInfoTab } | Out-Null
 }
 
 # --- Сведения ---
