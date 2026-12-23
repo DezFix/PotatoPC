@@ -19,7 +19,7 @@ function Build-Page_programs {
     $L = New-PageLayout -Title 'Программы' -Subtitle 'Установка и обновление через winget - без сайтов, рекламы и галочек «установить заодно»' -HeaderRight @($ui.Search, $refresh) -ActionBar $ab.Root
 
     $tabs = New-Stack -Orientation Horizontal -Margin (0, 0, 0, 18)
-    foreach ($t in @(@('install', 'Установить'), @('updates', 'Обновления'))) {
+    foreach ($t in @(@('install', 'Установить'), @('workshop', 'Мастерская'), @('updates', 'Обновления'))) {
         $b = New-Object System.Windows.Controls.Button
         $b.Style = $script:Window.FindResource('BtnGhost')
         $b.Tag = $t[0]; $b.Content = $t[1]; $b.FontSize = 14; $b.MinHeight = 40
@@ -53,9 +53,6 @@ function Build-Page_programs {
     $ui.InstallPane = New-Stack
     $cat = Get-AppCatalog
     $ui.Catalog = $cat
-    $ui.Workshop = @{}
-    $ui.WorkshopPanel = New-WorkshopSection
-    [void]$ui.InstallPane.Children.Add($ui.WorkshopPanel)
     $ui.CatPanels = @()
     foreach ($cname in $cat.Categories.Keys) {
         $hdr = New-Text -Text $cname.ToUpper() -Size 12 -Color 'Muted' -Weight 'SemiBold' -Margin (0, 4, 0, 10)
@@ -75,6 +72,12 @@ function Build-Page_programs {
     $ui.SearchBtn.HorizontalAlignment = 'Left'
     [void]$ui.InstallPane.Children.Add($ui.SearchBtn)
     [void]$L.Body.Children.Add($ui.InstallPane)
+
+    # Вкладка «Мастерская»: наши установщики (Office, компоненты Windows и то, что добавится потом)
+    $ui.Workshop = @{}
+    $ui.WorkshopPane = New-WorkshopSection
+    $ui.WorkshopPane.Visibility = 'Collapsed'
+    [void]$L.Body.Children.Add($ui.WorkshopPane)
 
     # Вкладка «Обновления»
     $ui.UpdPane = New-Section -Title 'Доступные обновления'
@@ -127,10 +130,12 @@ function Set-ProgramTab {
         $b.Foreground = if ($on) { Get-Brush 'Text' } else { Get-Brush 'Muted' }
     }
     $ui.InstallPane.Visibility = if ($Tab -eq 'install') { 'Visible' } else { 'Collapsed' }
+    $ui.WorkshopPane.Visibility = if ($Tab -eq 'workshop') { 'Visible' } else { 'Collapsed' }
     $ui.UpdPane.Root.Visibility = if ($Tab -eq 'updates') { 'Visible' } else { 'Collapsed' }
     $ui.InstPane.Root.Visibility = if ($Tab -eq 'installed') { 'Visible' } else { 'Collapsed' }
     $ui.Search.Visibility = if ($Tab -eq 'install') { 'Visible' } else { 'Collapsed' }
-    $ui.Bar.Root.Visibility = if ($Tab -eq 'installed') { 'Collapsed' } else { 'Visible' }
+    # В «Мастерской» у каждой карточки своя кнопка - общая панель внизу не нужна.
+    $ui.Bar.Root.Visibility = if ($Tab -eq 'installed' -or $Tab -eq 'workshop') { 'Collapsed' } else { 'Visible' }
     if ($Tab -eq 'updates' -and -not $ui.UpdLoaded) { Update-ProgramUpdates }
     Update-ProgramSelection
 }
@@ -157,17 +162,17 @@ function New-WorkshopSection {
     $sub.VerticalAlignment = 'Bottom'
     $top = New-Stack -Orientation Horizontal -Margin (0, 0, 0, 10) -Children @($hdr, $sub)
 
-    # Сетка 3 колонки: карточка занимает две, в конце - место под будущие установщики.
+    # Сетка 2 колонки, по карточке в клетке; в конце - место под будущие установщики.
+    $cols = 2
     $g = New-Object System.Windows.Controls.Grid
-    foreach ($i in 1..3) { [void]$g.ColumnDefinitions.Add((New-Object System.Windows.Controls.ColumnDefinition)) }
+    foreach ($i in 1..$cols) { [void]$g.ColumnDefinitions.Add((New-Object System.Windows.Controls.ColumnDefinition)) }
     $row = 0; $col = 0
     $cells = @()
     foreach ($it in (Get-WorkshopItems)) {
-        if ($col + 2 -gt 3) { $row++; $col = 0 }
-        $cells += @{ El = (New-WorkshopCard -Item $it); Row = $row; Col = $col; Span = 2 }
-        $col += 2
+        $cells += @{ El = (New-WorkshopCard -Item $it); Row = $row; Col = $col; Span = 1 }
+        $col++
+        if ($col -ge $cols) { $row++; $col = 0 }
     }
-    if ($col -ge 3) { $row++; $col = 0 }
     $ph = New-Object System.Windows.Controls.Grid
     $ph.MinHeight = 76
     $rect = New-Object System.Windows.Shapes.Rectangle
@@ -176,13 +181,13 @@ function New-WorkshopSection {
     $pt = New-Text -Text 'Здесь будут другие наши установщики' -Size 12 -Color 'Muted' -Wrap
     $pt.HorizontalAlignment = 'Center'; $pt.TextAlignment = 'Center'; $pt.Margin = New-Thickness 12
     [void]$ph.Children.Add($rect); [void]$ph.Children.Add($pt)
-    $cells += @{ El = $ph; Row = $row; Col = $col; Span = (3 - $col) }
+    $cells += @{ El = $ph; Row = $row; Col = $col; Span = ($cols - $col) }
     foreach ($i in 0..$row) { [void]$g.RowDefinitions.Add((New-Object System.Windows.Controls.RowDefinition)) }
     foreach ($c in $cells) {
         [System.Windows.Controls.Grid]::SetRow($c.El, $c.Row)
         [System.Windows.Controls.Grid]::SetColumn($c.El, $c.Col)
         [System.Windows.Controls.Grid]::SetColumnSpan($c.El, $c.Span)
-        $c.El.Margin = New-Thickness 0, 0, $(if ($c.Col + $c.Span -lt 3) { 10 } else { 0 }), 10
+        $c.El.Margin = New-Thickness 0, 0, $(if ($c.Col + $c.Span -lt $cols) { 10 } else { 0 }), 10
         [void]$g.Children.Add($c.El)
     }
     return (New-Stack -Margin (0, 0, 0, 14) -Children @($top, $g))

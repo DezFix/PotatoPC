@@ -116,7 +116,8 @@ function Initialize-TweakList {
             $right += New-Button -Text 'Откатить раздел' -Icon 'undo' -Kind Ghost -Tag $grp.Name -OnClick { Start-TweakUndo -CatNum $this.Tag }
         }
         $sec = New-Section -Title $first.Category -Right $right
-        foreach ($p in $grp.Group) {
+        # Твики вне пресетов - первыми в разделе: их легко пропустить, ни один пресет их не отметит.
+        foreach ($p in @($grp.Group | Sort-Object @{ Expression = { @($_.Presets).Count -gt 0 } }, Num, Name)) {
             $chk = New-CheckBox -Checked ([bool]$checked[$p.Id]) -Tag $p.Id -OnChange { Update-TweakSelection }
             $iconName = if ($script:IconPaths.ContainsKey($p.Icon)) { $p.Icon } elseif ($script:CategoryIcons.ContainsKey($p.CatNum)) { $script:CategoryIcons[$p.CatNum] } else { 'plug' }
             $tile = New-IconTile -Icon $iconName -Color $(if ($p.Trusted) { 'Accent' } else { 'Info' })
@@ -136,6 +137,12 @@ function Initialize-TweakList {
                 $right += $w11
             }
             foreach ($pr in $p.Presets) { if ($script:PresetInfo.Contains($pr)) { $right += New-OutlineChip $script:PresetInfo[$pr].Title } }
+            if (@($p.Presets).Count -eq 0) {
+                $np = New-OutlineChip 'вне пресетов'
+                $np.BorderBrush = Get-Brush 'Accent'; $np.Child.Foreground = Get-Brush 'Accent'
+                $np.ToolTip = 'Не входит ни в один пресет - отметьте сами, если нужно'
+                $right += $np
+            }
             $right += New-RiskBadge $p.Risk
             $undoTip = if ($p.UndoId) { 'Откатить этот твик' } else { 'Разовое действие - откатывать нечего' }
             $ub = New-Button -Text '' -Icon 'undo' -Kind Ghost -Tag $p.Id -ToolTip $undoTip -OnClick { Start-TweakUndo -Id $this.Tag }
