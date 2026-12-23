@@ -35,6 +35,9 @@ function Get-SecurityState {
     if ($r.Mp) { $c += @{ Id = 'pua'; Title = 'Блокировка нежелательных программ'; Ok = ($r.Mp.Pua -eq 1); Detail = 'рекламные тулбары, «ускорители», навязанные установщики'; Plugin = '06_pua_protection' } }
     try { $wu = Get-Service wuauserv -ErrorAction Stop; $c += @{ Id = 'wu'; Title = 'Центр обновления Windows работает'; Ok = ($wu.StartType -ne 'Disabled'); Detail = 'без него не приходят исправления безопасности'; Plugin = '' } } catch {}
     $r.Checks = $c
+    # Защитник: что его выключило. Если работает другой антивирус, Защитник сам уходит в сторону - это норма.
+    $r.DefBlockers = @(Get-DefenderBlockers)
+    $r.OtherAv = @($r.Av.Products | Where-Object { $_.On -and $_.Name -notmatch '(?i)defender' } | ForEach-Object { $_.Name })
     return $r
 }
 
@@ -45,6 +48,193 @@ function Test-Smb1Off {
     $cli = $true
     try { $st = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\mrxsmb10' -Name Start -ErrorAction Stop).Start; $cli = ([int]$st -eq 4) } catch {}
     return ($srv -and $cli)
+}
+
+# --- Защитник Windows: что его выключило и как включить обратно ---
+# Функции, а не переменные: фоновые задачи не видят $script:-переменных.
+
+function Get-DefenderPolicyBlocks {
+    # Политики, которыми Защитник выключают «оптимизаторы», «активаторы» и вирусы. Плохо любое значение, кроме 0.
+    $wd = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
+    return @(
+        @{ Key = $wd; Name = 'DisableAntiSpyware'; Text = 'Защитник выключен политикой' }
+        @{ Key = $wd; Name = 'DisableAntiVirus'; Text = 'антивирус выключен политикой' }
+        @{ Key = $wd; Name = 'DisableRoutinelyTakingAction'; Text = 'Защитник не обезвреживает найденное (политика)' }
+        @{ Key = ($wd + '\Real-Time Protection'); Name = 'DisableRealtimeMonitoring'; Text = 'защита в реальном времени выключена политикой' }
+        @{ Key = ($wd + '\Real-Time Protection'); Name = 'DisableBehaviorMonitoring'; Text = 'слежение за поведением программ выключено политикой' }
+        @{ Key = ($wd + '\Real-Time Protection'); Name = 'DisableOnAccessProtection'; Text = 'проверка файлов при открытии выключена политикой' }
+        @{ Key = ($wd + '\Real-Time Protection'); Name = 'DisableIOAVProtection'; Text = 'проверка скачанных файлов выключена политикой' }
+        @{ Key = ($wd + '\Real-Time Protection'); Name = 'DisableScanOnRealtimeEnable'; Text = 'проверка при включении защиты выключена политикой' }
+        @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Virus and threat protection'; Name = 'UILockdown'; Text = 'раздел «Защита от вирусов» скрыт из «Безопасности Windows»' }
+        # Старый способ - не политика, а ключ самого Защитника. Он защищён, правится только от SYSTEM.
+        @{ Key = 'HKLM:\SOFTWARE\Microsoft\Windows Defender'; Name = 'DisableAntiSpyware'; Text = 'Защитник выключен в его настройках'; System = $true }
+        @{ Key = 'HKLM:\SOFTWARE\Microsoft\Windows Defender'; Name = 'DisableAntiVirus'; Text = 'антивирус выключен в настройках Защитника'; System = $true }
+    )
+}
+
+function Get-DefenderServiceDefaults {
+    # Службы и драйверы Защитника с заводским типом запуска (0 - при загрузке, 2 - авто, 3 - вручную).
+    return @(
+        @{ Name = 'WinDefend'; Start = 2; Must = $true; Text = 'служба антивируса' }
+        @{ Name = 'WdBoot'; Start = 0; Text = 'драйвер ранней загрузки' }
+        @{ Name = 'WdFilter'; Start = 0; Text = 'драйвер проверки файлов' }
+        @{ Name = 'WdNisSvc'; Start = 3; Text = 'служба проверки сети' }
+        @{ Name = 'WdNisDrv'; Start = 3; Text = 'драйвер проверки сети' }
+        @{ Name = 'MDCoreSvc'; Start = 2; Text = 'служба ядра Защитника' }
+        @{ Name = 'SecurityHealthService'; Start = 3; Text = 'служба «Безопасность Windows»' }
+        @{ Name = 'wscsvc'; Start = 2; Delayed = $true; Text = 'центр безопасности' }
+    )
+}
+
+function Get-DefenderIfeo { return @('MsMpEng.exe', 'MpCmdRun.exe', 'NisSrv.exe', 'MpDefenderCoreService.exe', 'SecurityHealthService.exe', 'SecurityHealthSystray.exe', 'SecHealthUI.exe', 'smartscreen.exe') }
+
+function Get-DefenderBlockers {
+    # Что выключило Защитник. Список @{ Kind; Text }; пусто - явных блокировок нет.
+    $out = New-Object System.Collections.ArrayList
+    $add = { param($k, $t) [void]$out.Add(@{ Kind = $k; Text = $t }) }
+    foreach ($p in (Get-DefenderPolicyBlocks)) {
+        $v = (Get-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction SilentlyContinue).($p.Name)
+        if ($null -ne $v -and [string]$v -ne '0') { & $add 'policy' $p.Text }
+    }
+    foreach ($s in (Get-DefenderServiceDefaults)) {
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $s.Name
+        if (-not (Test-Path -LiteralPath $k)) { if ($s.Must) { & $add 'gone' ($s.Text + ' (' + $s.Name + ') удалена') }; continue }
+        $st = (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).Start
+        if ($null -ne $st -and [int]$st -eq 4) { & $add 'service' ($s.Text + ' (' + $s.Name + ') отключена') }
+    }
+    foreach ($e in (Get-DefenderIfeo)) {
+        $d = (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $e) -Name Debugger -ErrorAction SilentlyContinue).Debugger
+        if ($d) { & $add 'ifeo' ('запуск ' + $e + ' заблокирован') }
+    }
+    try {
+        $pref = Get-MpPreference -ErrorAction Stop
+        if ($pref.DisableRealtimeMonitoring) { & $add 'pref' 'защита в реальном времени выключена в настройках' }
+        # Исключить из проверки целый диск - любимый приём вирусов и «активаторов».
+        $roots = @($pref.ExclusionPath | Where-Object { $_ -match '^[A-Za-z]:\\?\*?$' })
+        if ($roots.Count) { & $add 'exclusion' ('из проверки исключены целые диски: ' + ($roots -join ', ')) }
+        $exts = @($pref.ExclusionExtension | Where-Object { ([string]$_).TrimStart('*', '.') -match '^(?i)(exe|dll|bat|cmd|ps1|vbs|js|scr|msi)$' })
+        if ($exts.Count) { & $add 'exclusion' ('из проверки исключены программы: ' + ($exts -join ', ')) }
+    } catch {}
+    try {
+        $off = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\Windows Defender\' -ErrorAction Stop | Where-Object { $_.State -eq 'Disabled' })
+        if ($off.Count) { & $add 'tasks' ('отключены задачи Защитника (' + $off.Count + ')') }
+    } catch {}
+    # Без запятой: вызывать как @(Get-DefenderBlockers).
+    return $out.ToArray()
+}
+
+function Invoke-AsSystemScript {
+    # Фон. Разовая задача планировщика от SYSTEM: ключи служб Защитника администратору только на чтение.
+    # Возвращает код выхода скрипта (-1 - не запустилась или не уложилась во время).
+    param([string]$Script, [int]$TimeoutSec = 90)
+    $name = 'PotatoPC-system-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($Script))
+    $exe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $code = -1
+    try {
+        $act = New-ScheduledTaskAction -Execute $exe -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + $enc)
+        $pri = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName $name -Action $act -Principal $pri -Force -ErrorAction Stop | Out-Null
+        $t0 = Get-Date
+        Start-ScheduledTask -TaskName $name -ErrorAction Stop
+        $deadline = $t0.AddSeconds($TimeoutSec)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 700
+            $t = Get-ScheduledTask -TaskName $name -ErrorAction Stop
+            $i = Get-ScheduledTaskInfo -TaskName $name -ErrorAction Stop
+            if ($t.State -ne 'Running' -and $i.LastRunTime -ge $t0.AddSeconds(-5) -and $i.LastTaskResult -ne 267011) { $code = [int]$i.LastTaskResult; break }
+        }
+    } catch { Write-Log ('Задача от имени системы не запустилась: ' + $_.Exception.Message) 'warn' }
+    finally { try { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue } catch {} }
+    return $code
+}
+
+function Enable-WindowsDefender {
+    # Фон. Снимает всё, чем выключают Защитник. Копия реестра - в backups\defender-*.
+    # Возвращает @{ Ok; Reboot; Left }.
+    $sys = Join-Path $env:WINDIR 'System32'
+    $found = @(Get-DefenderBlockers)
+    if ($found.Count) { Write-Log ('Найдено: ' + (($found | ForEach-Object { $_.Text }) -join '; ')) } else { Write-Log 'Явных блокировок не найдено - пробую просто запустить Защитник' }
+    [void](New-RestorePoint -Description 'PotatoPC: перед включением Защитника')
+    $dir = Join-Path $BackupFolder ('defender-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $keys = @('HKLM\SOFTWARE\Policies\Microsoft\Windows Defender', 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center', 'HKLM\SOFTWARE\Microsoft\Windows Defender')
+    $keys += @(Get-DefenderServiceDefaults | ForEach-Object { 'HKLM\SYSTEM\CurrentControlSet\Services\' + $_.Name })
+    $keys += @((Get-DefenderIfeo) | ForEach-Object { 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $_ })
+    $n = 0
+    foreach ($k in $keys) {
+        if (-not (Test-Path -LiteralPath ($k -replace '^HKLM\\', 'HKLM:\'))) { continue }
+        $n++
+        [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'reg.exe') -Arguments ('export "' + $k + '" "' + (Join-Path $dir ($n.ToString('000') + '.reg')) + '" /y') -TimeoutSec 60 -NoCancel -Quiet)
+    }
+    # Что не вышло от администратора, доделает задача от SYSTEM.
+    $sysOps = New-Object System.Collections.ArrayList
+    $q = { param($s) "'" + ([string]$s -replace "'", "''") + "'" }
+
+    # 1. Политики и выключатели в настройках Защитника
+    foreach ($p in (Get-DefenderPolicyBlocks)) {
+        $v = (Get-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction SilentlyContinue).($p.Name)
+        if ($null -eq $v -or [string]$v -eq '0') { continue }
+        try { Remove-ItemProperty -LiteralPath $p.Key -Name $p.Name -ErrorAction Stop; Write-Log ('Снято: ' + $p.Text) 'ok' }
+        catch { [void]$sysOps.Add(('Remove-ItemProperty -LiteralPath ' + (& $q $p.Key) + ' -Name ' + (& $q $p.Name) + ' -ErrorAction Stop')) }
+    }
+    # 2. Блокировка запуска (IFEO Debugger)
+    foreach ($e in (Get-DefenderIfeo)) {
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $e
+        if (-not (Get-ItemProperty -LiteralPath $k -Name Debugger -ErrorAction SilentlyContinue).Debugger) { continue }
+        try { Remove-ItemProperty -LiteralPath $k -Name Debugger -ErrorAction Stop; Write-Log ('Разблокирован запуск ' + $e) 'ok' }
+        catch { [void]$sysOps.Add(('Remove-ItemProperty -LiteralPath ' + (& $q $k) + ' -Name Debugger -ErrorAction Stop')) }
+    }
+    # 3. Службы и драйверы: только отключённые, заводской тип запуска
+    foreach ($s in (Get-DefenderServiceDefaults)) {
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $s.Name
+        if (-not (Test-Path -LiteralPath $k)) { continue }
+        $st = (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).Start
+        if ($null -eq $st -or [int]$st -ne 4) { continue }
+        try {
+            Set-ItemProperty -LiteralPath $k -Name Start -Value $s.Start -Type DWord -ErrorAction Stop
+            if ($s.Delayed) { Set-ItemProperty -LiteralPath $k -Name DelayedAutostart -Value 1 -Type DWord -ErrorAction SilentlyContinue }
+            Write-Log ('Включено: ' + $s.Text + ' (' + $s.Name + ')') 'ok'
+        } catch { [void]$sysOps.Add(('Set-ItemProperty -LiteralPath ' + (& $q $k) + ' -Name Start -Value ' + $s.Start + ' -Type DWord -ErrorAction Stop')) }
+    }
+    if ($sysOps.Count) {
+        Write-Log ('Защищённые настройки (' + $sysOps.Count + ') меняю от имени системы...')
+        $body = '$f = 0' + "`n" + (($sysOps | ForEach-Object { 'try { ' + $_ + ' } catch { $f++ }' }) -join "`n") + "`n" + 'exit $f'
+        $c = Invoke-AsSystemScript -Script $body
+        if ($c -eq 0) { Write-Log 'Защищённые настройки изменены' 'ok' }
+        else { Write-Log ('Не все защищённые настройки удалось изменить (код ' + $c + ')') 'warn' }
+    }
+    # 4. Задачи планировщика Защитника
+    foreach ($t in @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\Windows Defender\' -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Disabled' })) {
+        try { Enable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null; Write-Log ('Включена задача ' + $t.TaskName) } catch {}
+    }
+    # 5. Запуск службы и настройки самого Защитника (работают, только когда служба запущена)
+    foreach ($sv in @('wscsvc', 'WinDefend', 'SecurityHealthService')) { try { Start-Service -Name $sv -ErrorAction Stop } catch {} }
+    $running = $false
+    try { $running = ((Get-Service WinDefend -ErrorAction Stop).Status -eq 'Running') } catch {}
+    if ($running) {
+        try {
+            Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -ErrorAction Stop
+            Write-Log 'Защита в реальном времени включена' 'ok'
+        } catch { Write-Log ('Настройки Защитника: ' + $_.Exception.Message) 'warn' }
+        try {
+            $pref = Get-MpPreference -ErrorAction Stop
+            foreach ($x in @($pref.ExclusionPath | Where-Object { $_ -match '^[A-Za-z]:\\?\*?$' })) { Remove-MpPreference -ExclusionPath $x -ErrorAction SilentlyContinue; Write-Log ('Убрано исключение: ' + $x) 'ok' }
+            foreach ($x in @($pref.ExclusionExtension | Where-Object { ([string]$_).TrimStart('*', '.') -match '^(?i)(exe|dll|bat|cmd|ps1|vbs|js|scr|msi)$' })) { Remove-MpPreference -ExclusionExtension $x -ErrorAction SilentlyContinue; Write-Log ('Убрано исключение: ' + $x) 'ok' }
+        } catch {}
+        Set-JobProgress -1 'Обновляю базы Защитника...'
+        try { Update-MpSignature -ErrorAction Stop; Write-Log 'Базы Защитника обновлены' 'ok' } catch { Write-Log ('Базы не обновились: ' + $_.Exception.Message + '. Обновятся сами при подключении к интернету.') 'warn' }
+    }
+    Add-History -Kind 'protect' -Name 'Включение Защитника Windows' -Detail (($found | ForEach-Object { $_.Text }) -join '; ') -Ref $dir
+    $left = @(Get-DefenderBlockers | Where-Object { $_.Kind -ne 'tasks' -and ($running -or $_.Kind -ne 'pref') })
+    $gone = @($left | Where-Object { $_.Kind -eq 'gone' })
+    if ($gone.Count) { Write-Log 'Служба Защитника удалена из Windows - кнопкой её не вернуть. Нужна переустановка «поверх» с флешки или ISO с сохранением файлов и программ.' 'err' }
+    elseif ($left.Count) { Write-Log ('Осталось: ' + (($left | ForEach-Object { $_.Text }) -join '; ')) 'warn' }
+    $ok = ($left.Count -eq 0)
+    $reboot = -not $running
+    if ($ok -and $running) { Write-Log 'Защитник Windows включён и работает' 'ok' }
+    elseif ($ok) { Write-Log 'Блокировки сняты. Защитник запустится после перезагрузки.' 'warn' }
+    return @{ Ok = $ok; Reboot = $reboot; Left = @($left | ForEach-Object { $_.Text }); Gone = [bool]$gone.Count }
 }
 
 function Get-ChromiumExtName {
@@ -207,6 +397,19 @@ function Build-Page_protect {
     [void]$ts.Children.Add($ui.AvTitle); [void]$ts.Children.Add($ui.AvSub)
     [void]$top.Children.Add($ts)
     [void]$avs.Children.Add($top)
+    # Защитник выключен и другого антивируса нет: что именно его выключило + кнопка «Включить».
+    $ui.DefText = New-Text -Text '' -Size 13 -Wrap
+    $ui.DefBtn = New-Button -Text 'Включить Защитник' -Icon 'shield' -Kind Primary -OnClick { Start-DefenderEnable }
+    $ui.DefBtn.VerticalAlignment = 'Center'
+    $dfp = New-Object System.Windows.Controls.DockPanel
+    [System.Windows.Controls.DockPanel]::SetDock($ui.DefBtn, 'Right')
+    [void]$dfp.Children.Add($ui.DefBtn)
+    $ui.DefText.Margin = New-Thickness 0, 0, 16, 0
+    $ui.DefText.VerticalAlignment = 'Center'
+    [void]$dfp.Children.Add($ui.DefText)
+    $ui.DefFix = New-Card -Child $dfp -Padding (16, 12, 12, 12) -Margin (0, 14, 0, 0) -Background 'WarnDim' -Border '#5A4A1A'
+    $ui.DefFix.Visibility = 'Collapsed'
+    [void]$avs.Children.Add($ui.DefFix)
     $bw = New-Object System.Windows.Controls.WrapPanel
     $bw.Margin = New-Thickness 0, 14, 0, 0
     foreach ($b in @(@('Обновить базы', 'refresh', 'sig'), @('Быстрая проверка', 'search', 'quick'), @('Полная проверка', 'disk', 'full'), @('Автономная проверка', 'power', 'offline'))) {
@@ -262,6 +465,20 @@ function Set-ProtectData {
     if ($other.Count) { $parts += 'также установлено: ' + ($other -join ', ') }
     $ui.AvSub.Text = $r.Av.Detail + $(if ($parts.Count) { ' · ' + ($parts -join ' · ') } else { '' })
     $ui.AvButtons.IsEnabled = [bool]$r.Mp -and $r.Mp.Av
+    # Кнопка «Включить Защитник»: он не работает (или его что-то держит выключенным), и другого антивируса нет.
+    $defOn = [bool]$r.Mp -and $r.Mp.Av -and $r.Mp.Rtp
+    $blk = @($r.DefBlockers)
+    $ui.DefData = $blk
+    if (@($r.OtherAv).Count -eq 0 -and (-not $defOn -or $blk.Count)) {
+        $what = if ($blk.Count) { ($blk | Select-Object -First 4 | ForEach-Object { $_.Text }) -join '; ' } else { 'служба Защитника не запущена' }
+        if ($blk.Count -gt 4) { $what += ' и ещё ' + ($blk.Count - 4) }
+        $ui.DefText.Text = $(if ($defOn) { 'Защитник работает, но часть защиты выключена: ' } else { 'Защитник Windows выключен, другого антивируса нет - компьютер без защиты. Причина: ' }) + $what + '.'
+        if (@($blk | Where-Object { $_.Kind -eq 'gone' }).Count) { $ui.DefText.Text += ' Служба удалена из Windows - кнопка снимет остальное, но саму службу вернёт только переустановка «поверх».' }
+        $ui.DefFix.Visibility = 'Visible'
+        $ui.DefBtn.IsEnabled = -not $ui.DefRunning
+    } else {
+        $ui.DefFix.Visibility = 'Collapsed'
+    }
     $ui.Threats.Children.Clear()
     if ($r.Threats.Count) {
         [void]$ui.Threats.Children.Add((New-Text -Text 'Последние найденные угрозы' -Size 13 -Weight 'SemiBold' -Margin (0, 10, 0, 6)))
@@ -300,6 +517,33 @@ function Repair-SecurityCheck {
             default { if (@($P).Count) { [void](Invoke-PluginBatch -Plugins @($P) -RestorePoint $false -Title 'Исправление') } }
         }
     } -OnDone { $script:TweakListStale = $true; $script:PluginStatesStamp = $null; Update-ProtectPage } | Out-Null
+}
+
+function Start-DefenderEnable {
+    $ui = $script:PrUi
+    if ($ui.DefRunning) { return }
+    $blk = @($ui.DefData)
+    $list = if ($blk.Count) { "`n  • " + (($blk | ForEach-Object { $_.Text }) -join "`n  • ") } else { "`n  • запустить службу Защитника" }
+    $msg = 'Включить Защитник Windows? Будет исправлено:' + $list + "`n`nПеред изменениями создаётся точка восстановления и копия реестра. Если компьютер рабочий и Защитник выключил администратор организации - нажмите «Нет»."
+    if (-not (Show-Confirm -Message $msg -Title 'Защитник Windows' -Warning)) { return }
+    $ui.DefRunning = $true
+    $ui.DefBtn.IsEnabled = $false
+    Set-ButtonText -Button $ui.DefBtn -Text 'Включаю…'
+    Start-BgTask -Name 'Включение Защитника' -Script { Enable-WindowsDefender } -OnDone {
+        param($r)
+        $ui = $script:PrUi
+        $ui.DefRunning = $false
+        Set-ButtonText -Button $ui.DefBtn -Text 'Включить Защитник'
+        $ui.DefBtn.IsEnabled = $true
+        Update-ProtectPage
+        if ($script:HomeUi) { $script:HomeUi.Loaded = $null }
+        if (-not $r) { Show-Info -Message 'Не получилось - подробности в журнале.' -Title 'Защитник Windows' -Icon 'Warning'; return }
+        if ($r.Gone) { Show-Info -Message ("Служба Защитника удалена из Windows - вернуть её можно только переустановкой «поверх» (с флешки или ISO, с сохранением файлов и программ).`n`nОстальные блокировки сняты.") -Title 'Защитник Windows' -Icon 'Warning'; return }
+        if (-not $r.Ok) { Show-Info -Message ("Снято не всё:`n  • " + (@($r.Left) -join "`n  • ") + "`n`nПерезагрузите компьютер и проверьте ещё раз. Если не поможет - Защитник держит выключенным другая программа или вирус: запустите проверку с загрузочной флешки (например, Kaspersky Rescue Disk).") -Title 'Защитник Windows' -Icon 'Warning'; return }
+        if ($r.Reboot) {
+            if (Show-Confirm -Message 'Блокировки сняты. Защитник запустится после перезагрузки. Перезагрузить сейчас?' -Title 'Защитник Windows') { Request-Reboot -DelaySec 30 -Reason 'PotatoPC: включение Защитника' }
+        } else { Show-Info -Message 'Защитник Windows включён и работает. Базы обновлены - можно запустить быструю проверку.' -Title 'Защитник Windows' }
+    } | Out-Null
 }
 
 function Start-DefenderAction {

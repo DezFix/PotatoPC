@@ -3,7 +3,7 @@
 # Start-BgTask передаёт их в каждый фоновый поток.
 
 $script:AppVersion = '7.1.0'
-$script:BuildTag   = '2026-12-22-v7.4'
+$script:BuildTag   = '2026-12-23-v7.5'
 $script:SupportUrl = 'https://ko-fi.com/dezfix'
 
 # Корень приложения: папка, где лежит menu.ps1.
