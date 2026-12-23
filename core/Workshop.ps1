@@ -10,6 +10,10 @@ function Get-WorkshopItems {
         @{ Id = 'potato.office'; Name = 'Microsoft Office'; Site = 'office.com'; Size = '≈ 3 ГБ'
            Badge = 'с серверов Microsoft'
            Desc = 'Word, Excel, PowerPoint, Outlook. Выбор редакции (LTSC 2024 или Microsoft 365), языка и приложений. Ключ не входит.' }
+        # Компоненты Windows - их нет в winget, ставятся из Центра обновления (scripts\_workshop).
+        @{ Id = 'potato.oldgames'; Name = 'Компоненты для старых игр и программ'; Size = '≈ 200 МБ'
+           Badge = 'компоненты Windows'; BtnText = 'Установить'; ShellIcon = @('OptionalFeatures.exe', 0)
+           Desc = '.NET Framework 3.5 и DirectPlay: без них многие старые игры и программы (бухгалтерия, учётные системы) пишут об ошибке или не запускаются. Ставятся из Центра обновления Windows, 5-15 минут.' }
     )
 }
 

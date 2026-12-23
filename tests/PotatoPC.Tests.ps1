@@ -221,7 +221,7 @@ Describe 'Очистка' {
 Describe 'Исправленные ошибки' {
     BeforeAll {
         . (Join-Path $CoreDir 'System.ps1')
-        foreach ($p in @('70_protect.ps1', '80_service.ps1', '35_registry.ps1')) { . (Join-Path $Root ('pages\' + $p)) }
+        foreach ($p in @('70_protect.ps1', '80_service.ps1', '85_repair.ps1', '35_registry.ps1')) { . (Join-Path $Root ('pages\' + $p)) }
     }
     It 'winget: единственное обновление не теряется' {
         Mock Invoke-Winget { @{ Missing = $false; Output = "Name     Id           Version Available Source`n------------------------------------------`nMy App   Vendor.App   1.0     2.0       winget" } }

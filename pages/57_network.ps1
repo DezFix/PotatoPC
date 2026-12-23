@@ -21,7 +21,10 @@ function Get-DnsState {
     try {
         foreach ($a in @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })) {
             $d = Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
-            $out += @{ Name = [string]$a.Name; Index = [int]$a.ifIndex; Servers = @($d.ServerAddresses) }
+            # Static: DNS задан вручную (NameServer), иначе его выдал роутер/провайдер (DHCP).
+            $static = $false
+            try { $static = [bool]([string](Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$a.InterfaceGuid) -Name NameServer -ErrorAction Stop).NameServer).Trim() } catch {}
+            $out += @{ Name = [string]$a.Name; Index = [int]$a.ifIndex; Servers = @($d.ServerAddresses); Static = $static }
         }
     } catch {}
     return $out
@@ -537,11 +540,11 @@ function Remove-NetAppBlock {
 # ---------- Интерфейс ----------
 
 function Build-Page_network {
-    $ui = @{ Tab = 'who'; TracePick = 'google.com' }
+    $ui = @{ Tab = 'dns'; TracePick = 'google.com'; DnsMs = @{} }
     $script:NetUi = $ui
     $diag = New-Button -Text 'Запустить диагностику' -Icon 'play' -OnClick { Start-NetDiagnostics }
     $ui.DiagBtn = $diag
-    $refresh = New-Button -Text 'Обновить' -Icon 'refresh' -Kind Ghost -ToolTip 'Перечитать сведения и DNS внизу страницы' -OnClick { Update-NetDns; Update-NetInfoTab }
+    $refresh = New-Button -Text 'Обновить' -Icon 'refresh' -Kind Ghost -ToolTip 'Перечитать сведения внизу страницы' -OnClick { Update-NetInfoTab }
     $L = New-PageLayout -Title 'Сеть' -Subtitle 'Скорость, диагностика подключения и исправление неполадок' -HeaderRight @($refresh, $diag)
 
     # Спидтест
@@ -632,10 +635,9 @@ function Build-Page_network {
     $grid.Margin = New-Thickness 0, 0, 0, 16
     [void]$L.Body.Children.Add($grid)
 
-    # DNS
-    $ui.DnsSec = New-Section -Title 'DNS'
-    $ui.DnsSec.Right.Children.Add((New-Text -Text 'защита от вредоносных сайтов и рекламы' -Size 12 -Color 'Muted')) | Out-Null
-    [void]$ui.DnsSec.Body.Children.Add((New-Placeholder))
+    # DNS - первая вкладка «Сведений»
+    $ui.DnsPanel = New-Stack
+    [void]$ui.DnsPanel.Children.Add((New-Placeholder))
 
     # Сведения
     $ui.Info = New-Section -Title 'Сведения'
@@ -643,7 +645,7 @@ function Build-Page_network {
     $tabs.Margin = New-Thickness 16, 0, 16, 8
     $ui.Tabs = @{}
     New-NetWhoSection
-    foreach ($t in @(@('who', 'Кто в сети'), @('adapters', 'Адаптеры'), @('wifi', 'Сохранённые Wi-Fi'), @('trace', 'Трассировка'))) {
+    foreach ($t in @(@('dns', 'DNS'), @('adapters', 'Адаптеры'), @('wifi', 'Сохранённые Wi-Fi'), @('who', 'Кто в сети'), @('trace', 'Трассировка'))) {
         $b = New-Button -Text $t[1] -Kind Chip -Tag $t[0] -OnClick { $script:NetUi.Tab = $this.Tag; Update-NetInfoTab }
         $ui.Tabs[$t[0]] = $b
         [void]$tabs.Children.Add($b)
@@ -651,9 +653,7 @@ function Build-Page_network {
     [void]$ui.Info.Body.Children.Add($tabs)
     $ui.InfoBody = New-Stack
     [void]$ui.Info.Body.Children.Add($ui.InfoBody)
-    # «Сведения» идут выше DNS
     [void]$L.Body.Children.Add($ui.Info.Root)
-    [void]$L.Body.Children.Add($ui.DnsSec.Root)
     return $L.Root
 }
 
@@ -662,7 +662,6 @@ function Show-Page_network {
     $ui = $script:NetUi
     if (-not $ui.Loaded) {
         $ui.Loaded = $true
-        Update-NetDns
         Update-NetInfoTab
     }
     if ($ui.Tab -eq 'who') { Update-NetWho }
@@ -1042,7 +1041,6 @@ function Start-NetFix {
             if (Show-Confirm -Message 'Сброс выполнен. Перезагрузить компьютер сейчас?' -Title 'Сеть') { Request-Reboot -DelaySec 15 -Reason 'PotatoPC: сброс сети' }
             return
         }
-        Update-NetDns
         Update-NetInfoTab
         if ($ui.Verdict.Visibility -eq 'Visible') { Start-NetDiagnostics }
     } | Out-Null
@@ -1056,35 +1054,49 @@ function Update-NetDns {
 
 function Set-NetDnsSection {
     param($Dns)
-    $body = $script:NetUi.DnsSec.Body
+    $ui = $script:NetUi
+    $body = $ui.DnsPanel
     $body.Children.Clear()
-    $cur = @($Dns | Where-Object { $_ } | ForEach-Object { $_.Name + ': ' + $(if ($_.Servers.Count) { $_.Servers -join ', ' } else { 'автоматически' }) })
-    [void]$body.Children.Add((New-Text -Text ('Сейчас: ' + $(if ($cur.Count) { $cur -join ' · ' } else { 'нет активных сетевых адаптеров' })) -Size 13 -Color 'Muted' -Wrap -Margin (16, 0, 16, 10)))
-    $all = @($Dns | Where-Object { $_ } | ForEach-Object { $_.Servers } | Where-Object { $_ })
+    $cur = @($Dns | Where-Object { $_ } | ForEach-Object { $_.Name + ': ' + $(if ($_.Servers.Count) { ($_.Servers -join ', ') + $(if ($_.Static) { '' } else { ' (от роутера)' }) } else { 'автоматически' }) })
+    [void]$body.Children.Add((New-Text -Text ('Сейчас: ' + $(if ($cur.Count) { $cur -join ' · ' } else { 'нет активных сетевых адаптеров' })) -Size 13 -Color 'Muted' -Wrap -Margin (16, 0, 16, 4)))
+    [void]$body.Children.Add((New-Text -Text 'DNS переводит имена сайтов в адреса. Защищающий DNS не пускает на вредоносные сайты, AdGuard ещё и режет рекламу.' -Size 12 -Color 'Muted' -Wrap -Margin (16, 0, 16, 10)))
+    $all = @($Dns | Where-Object { $_ -and $_.Static } | ForEach-Object { $_.Servers } | Where-Object { $_ })
+    # Самый быстрый по последнему замеру - зелёным.
+    $okMs = @($ui.DnsMs.Values | Where-Object { $_ -ge 0 })
+    $bestMs = if ($okMs.Count) { ($okMs | Measure-Object -Minimum).Minimum } else { -1 }
     foreach ($k in $script:DnsPresets.Keys) {
         $p = $script:DnsPresets[$k]
         $active = if ($k -eq 'auto') { $all.Count -eq 0 } else { $all.Count -gt 0 -and @($all | Where-Object { $p.V4 -notcontains $_ }).Count -eq 0 }
-        $btn = if ($active) { New-Badge 'сейчас' 'ok' } else { New-Button -Text 'Включить' -Kind Small -Tag $k -OnClick { Set-DnsPreset -Key $this.Tag } }
-        [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title $p.Name -Sub $(if ($p.V4.Count) { $p.V4 -join ', ' } else { 'DNS выдаёт роутер или провайдер' })) -Right @($btn) -Padding (16, 8, 12, 8)))
+        $right = @()
+        if ($ui.DnsMs.ContainsKey($k)) {
+            $ms = [int]$ui.DnsMs[$k]
+            $t = if ($ms -lt 0) { New-Text -Text 'не ответил' -Size 12 -Color 'Bad' } else { New-Text -Text ([string]$ms + ' мс') -Size 13 -Weight $(if ($ms -eq $bestMs) { 'SemiBold' } else { 'Normal' }) -Color $(if ($ms -eq $bestMs) { 'Ok' } else { 'Muted' }) }
+            if ($ms -ge 0 -and $ms -eq $bestMs) { $t.ToolTip = 'Самый быстрый у вас' }
+            $t.VerticalAlignment = 'Center'; $t.Margin = New-Thickness 0, 0, 12, 0
+            $right += $t
+        }
+        $right += if ($active) { New-Badge 'сейчас' 'ok' } else { New-Button -Text 'Включить' -Kind Small -Tag $k -OnClick { Set-DnsPreset -Key $this.Tag } }
+        [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title $p.Name -Sub $(if ($p.V4.Count) { $p.V4 -join ', ' } else { 'DNS выдаёт роутер или провайдер' })) -Right $right -Padding (16, 8, 12, 8)))
     }
-    $fast = New-Button -Text 'Подобрать' -Icon 'gauge' -Kind Small -OnClick { Start-DnsFastest }
-    [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title 'Самый быстрый из этих' -Sub 'PotatoPC замерит, какой DNS отвечает быстрее именно у вас, и включит его. Если быстрее всех DNS провайдера - останется он') -Right @($fast) -Padding (16, 8, 12, 8)))
+    $fast = New-Button -Text $(if ($ui.DnsMeasuring) { 'Замеряю…' } else { 'Замерить' }) -Icon 'gauge' -Kind Small -OnClick { Start-DnsFastest }
+    $fast.IsEnabled = -not $ui.DnsMeasuring
+    $sub = 'Замерит, какой DNS отвечает быстрее именно у вас, и включит самый быстрый. Время ответа появится у каждого варианта'
+    [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title 'Подобрать самый быстрый' -Sub $sub) -Right @($fast) -Padding (16, 8, 12, 8)))
 }
 
 function Set-DnsPreset {
     param([string]$Key)
     $p = $script:DnsPresets[$Key]
-    Start-BgTask -Name 'Смена DNS' -Vars @{ V4 = $p.V4; N = $p.Name } -Script { Set-NetDnsServers -V4 $V4 -Name $N } -OnDone { Update-NetDns; Update-NetInfoTab } | Out-Null
+    Start-BgTask -Name 'Смена DNS' -Vars @{ V4 = $p.V4; N = $p.Name } -Script { Set-NetDnsServers -V4 $V4 -Name $N } -OnDone { Update-NetInfoTab } | Out-Null
 }
 
 function Find-FastestDns {
     # Фон. Замер всех вариантов DNS: каждый сервер 3 раза, берётся лучшее время.
-    # Вариант «как у провайдера» замеряем по текущим серверам, только если сейчас стоит не наш
-    # пресет: иначе адрес DNS провайдера неизвестен.
+    # Вариант «как у провайдера» замеряем, только если DNS сейчас выдаёт роутер: иначе его адрес неизвестен.
     param($Presets)
-    $cur = @(Get-DnsState | ForEach-Object { $_.Servers } | Where-Object { $_ } | Select-Object -Unique)
+    $st = @(Get-DnsState)
     $known = @($Presets.Values | ForEach-Object { $_.V4 })
-    $isp = @($cur | Where-Object { $known -notcontains $_ } | Select-Object -First 2)
+    $isp = @($st | Where-Object { -not $_.Static } | ForEach-Object { $_.Servers } | Where-Object { $_ -and $known -notcontains $_ } | Select-Object -Unique -First 2)
     $res = @()
     foreach ($k in $Presets.Keys) {
         if (Test-JobCancel) { break }
@@ -1102,22 +1114,35 @@ function Find-FastestDns {
 }
 
 function Start-DnsFastest {
+    $ui = $script:NetUi
+    if ($ui.DnsMeasuring) { return }
+    $ui.DnsMeasuring = $true
+    $ui.DnsMs = @{}
+    Update-NetDns
     Start-BgTask -Name 'Подбор DNS' -Vars @{ Pr = $script:DnsPresets } -Script {
         Write-Log 'Замеряю скорость ответа DNS...'
-        $r = @(Find-FastestDns -Presets $Pr | Where-Object { $_.Ms -ge 0 } | Sort-Object { $_.Ms })
-        if ($r.Count -eq 0) { Write-Log 'Ни один DNS не ответил - проверьте интернет. Настройки не менялись.' 'warn'; return $null }
+        $all = @(Find-FastestDns -Presets $Pr)
+        $ms = @{}
+        foreach ($x in $all) { $ms[$x.Key] = $x.Ms }
+        $r = @($all | Where-Object { $_.Ms -ge 0 } | Sort-Object { $_.Ms })
+        if ($r.Count -eq 0) { Write-Log 'Ни один DNS не ответил - проверьте интернет. Настройки не менялись.' 'warn'; return @{ Ms = $ms } }
         $win = $r[0]
         # DNS провайдера немного быстрее (до 10 мс) - всё равно берём защищающий: разница незаметна.
         if ($win.Key -eq 'auto' -and $r.Count -gt 1 -and ($r[1].Ms - $win.Ms) -le 10) { $win = $r[1] }
         $p = $Pr[$win.Key]
-        $cur = @(Get-DnsState | ForEach-Object { $_.Servers } | Where-Object { $_ })
-        # «Провайдер» побеждает только когда он сейчас и стоит (иначе его не замерить) - менять нечего.
-        $same = if ($win.Key -eq 'auto') { $true } else { $cur.Count -gt 0 -and @($cur | Where-Object { $p.V4 -notcontains $_ }).Count -eq 0 }
-        if ($same) { Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), он уже включён') 'ok'; return $win.Key }
-        Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), включаю') 'ok'
-        Set-NetDnsServers -V4 $p.V4 -Name $p.Name
-        return $win.Key
-    } -OnDone { Update-NetDns; Update-NetInfoTab } | Out-Null
+        $st = @(Get-DnsState)
+        $cur = @($st | Where-Object { $_.Static } | ForEach-Object { $_.Servers } | Where-Object { $_ })
+        $same = if ($win.Key -eq 'auto') { $cur.Count -eq 0 } else { $cur.Count -gt 0 -and @($cur | Where-Object { $p.V4 -notcontains $_ }).Count -eq 0 }
+        if ($same) { Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), он уже включён') 'ok' }
+        else { Write-Log ('Самый быстрый - ' + $p.Name + ' (' + $win.Ms + ' мс), включаю') 'ok'; Set-NetDnsServers -V4 $p.V4 -Name $p.Name }
+        return @{ Ms = $ms; Key = $win.Key }
+    } -OnDone {
+        param($r)
+        $ui = $script:NetUi
+        $ui.DnsMeasuring = $false
+        if ($r -and $r.Ms) { $ui.DnsMs = $r.Ms }
+        Update-NetDns
+    } | Out-Null
 }
 
 # --- Сведения ---
@@ -1128,6 +1153,11 @@ function Update-NetInfoTab {
     $b = $ui.InfoBody
     $b.Children.Clear()
     switch ($ui.Tab) {
+        'dns' {
+            [void]$b.Children.Add($ui.DnsPanel)
+            Update-NetDns
+            return
+        }
         'who' {
             [void]$b.Children.Add($ui.WhoPanel)
             Update-NetWho

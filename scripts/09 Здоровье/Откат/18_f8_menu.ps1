@@ -1,5 +1,6 @@
-﻿# NAME: Выключить меню F8
+﻿# NAME: Откат: Без меню F8
 # DESC: Возвращает обычную загрузку Windows без меню F8
+# TAGS: 1
 # ICON: undo
 
 #Requires -RunAsAdministrator

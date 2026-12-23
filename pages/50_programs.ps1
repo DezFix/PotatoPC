@@ -194,9 +194,13 @@ function New-WorkshopCard {
     $ic = New-AppIcon -Name $Item.Name -Size 44
     $ic.Margin = New-Thickness 0, 0, 16, 0
     [System.Windows.Controls.DockPanel]::SetDock($ic, 'Left')
-    Register-ProgramIcon -Icon $ic -Id $Item.Id -Name $Item.Name
+    if ($Item.ShellIcon) {
+        # Значок из системного файла Windows - догружается в фоне.
+        Start-BgTask -Name 'Значок мастерской' -Silent -Vars @{ S = $Item.ShellIcon } -Context $ic -Script { return @{ Png = (Get-ShellIconPng -File (Join-Path $env:WINDIR ('System32\' + $S[0])) -Index $S[1] -Size 48) } } -OnDone { param($r, $err, $job) if ($r -and $r.Png) { [void](Set-AppIconPng -Icon $job.Context -Png ([byte[]]$r.Png)) } } | Out-Null
+    } else { Register-ProgramIcon -Icon $ic -Id $Item.Id -Name $Item.Name }
     $state = New-Text -Text $Item.Size -Size 12 -Color 'Muted' -Margin (0, 0, 16, 0)
-    $btn = New-Button -Text 'Настроить и установить' -Kind Primary -Tag $Item.Id -OnClick { Start-WorkshopItem -Id ([string]$this.Tag) }
+    $btnText = if ($Item.BtnText) { $Item.BtnText } else { 'Настроить и установить' }
+    $btn = New-Button -Text $btnText -Kind Primary -Tag $Item.Id -OnClick { Start-WorkshopItem -Id ([string]$this.Tag) }
     $rp = New-Stack -Orientation Horizontal -Children @($state, $btn)
     $rp.VerticalAlignment = 'Center'
     [System.Windows.Controls.DockPanel]::SetDock($rp, 'Right')
@@ -215,15 +219,58 @@ function Start-WorkshopItem {
     param([string]$Id)
     switch ($Id) {
         'potato.office' { Show-OfficeSetup }
+        'potato.oldgames' { Start-OldGamesComponents }
     }
+}
+
+function Start-OldGamesComponents {
+    # Установка или удаление .NET 3.5 + DirectPlay скриптами scripts\_workshop\oldgames(.undo).ps1.
+    $w = $script:PgUi.Workshop['potato.oldgames']
+    if ($w.Busy) { return }
+    $remove = [bool]$w.Installed
+    $msg = if ($remove) { 'Удалить .NET Framework 3.5 и DirectPlay?' + "`n`nСтарые игры и программы, которым они нужны, перестанут запускаться." } else { 'Установить .NET Framework 3.5 и DirectPlay?' + "`n`nСкачиваются из Центра обновления Windows, 5-15 минут." }
+    if (-not (Show-Confirm -Message $msg -Title 'Мастерская' -Warning:$remove)) { return }
+    $path = Join-Path $ScriptsFolder ('_workshop\oldgames' + $(if ($remove) { '.undo' } else { '' }) + '.ps1')
+    $h = Read-PluginHeader -Path $path
+    $p = [pscustomobject]@{ Path = $path; Name = [string]$h['NAME']; Timeout = $(if ([string]$h['TIMEOUT'] -match '^\d+$') { [int]$h['TIMEOUT'] } else { 1200 }) }
+    $w.Busy = $true; $w.Btn.IsEnabled = $false
+    Set-ButtonText -Button $w.Btn -Text $(if ($remove) { 'Удаляется…' } else { 'Устанавливается…' })
+    $w.State.Text = 'идёт, 5-15 минут'; $w.State.Foreground = Get-Brush 'Accent'
+    Start-BgTask -Name $p.Name -Vars @{ P = $p; Rm = $remove } -Script {
+        $ok = Invoke-Plugin -Plugin $P
+        Add-History -Kind 'app' -Name $(if ($Rm) { 'Удалены компоненты для старых игр (.NET 3.5, DirectPlay)' } else { 'Установлены компоненты для старых игр (.NET 3.5, DirectPlay)' }) -Result $(if ($ok) { 'ok' } else { 'fail' })
+        return $ok
+    } -OnDone {
+        param($ok)
+        $w = $script:PgUi.Workshop['potato.oldgames']
+        $w.Busy = $false; $w.Btn.IsEnabled = $true
+        Update-WorkshopState
+        if (-not $ok) { Show-Info -Message 'Не получилось - подробности в журнале внизу окна. Частая причина: нет интернета или выключен Центр обновления (его можно вернуть на вкладке «Ремонт»).' -Title 'Мастерская' -Icon 'Warning' }
+    } | Out-Null
 }
 
 function Update-WorkshopState {
     # Что из «Мастерской» уже стоит (реестр - быстро, но в фоне, чтобы не тормозить вкладку).
-    Start-BgTask -Name 'Мастерская: что установлено' -Silent -Script { return @{ Office = (Get-OfficeState) } } -OnDone {
+    Start-BgTask -Name 'Мастерская: что установлено' -Silent -Script {
+        $old = $false
+        try {
+            $nf = Test-Reg 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' 'Install' 1
+            $dp = [string](Get-WindowsOptionalFeature -Online -FeatureName DirectPlay -ErrorAction Stop).State -eq 'Enabled'
+            $old = $nf -and $dp
+        } catch {}
+        return @{ Office = (Get-OfficeState); OldGames = $old }
+    } -OnDone {
         param($r)
         $ui = $script:PgUi
-        if (-not $r -or -not $ui -or -not $ui.Workshop.ContainsKey('potato.office')) { return }
+        if (-not $r -or -not $ui) { return }
+        $g = $ui.Workshop['potato.oldgames']
+        if ($g -and -not $g.Busy) {
+            $g.Installed = [bool]$r.OldGames
+            $g.State.Text = if ($g.Installed) { 'Установлено' } else { $g.Item.Size }
+            $g.State.Foreground = Get-Brush $(if ($g.Installed) { 'Ok' } else { 'Muted' })
+            Set-ButtonText -Button $g.Btn -Text $(if ($g.Installed) { 'Удалить' } else { 'Установить' })
+        }
+        if (-not $ui.Workshop.ContainsKey('potato.office')) { return }
         $w = $ui.Workshop['potato.office']
         if ($w.Busy) { return }
         $st = $r.Office

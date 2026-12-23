@@ -226,6 +226,31 @@ function ConvertTo-IconPng {
     } catch { return $null }
 }
 
+function Get-ShellIconPng {
+    # Значок из ресурсов системного файла (как в Проводнике): Index >= 0 - по порядку,
+    # отрицательный - по номеру ресурса. PNG-байты или $null.
+    param([string]$File, [int]$Index = 0, [int]$Size = 48)
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        if (-not ('PotatoPC.ShellIcon' -as [type])) {
+            Add-Type -Namespace PotatoPC -Name ShellIcon -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint n, uint flags);
+[DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+'@
+        }
+        $h = New-Object IntPtr[] 1; $id = New-Object UInt32[] 1
+        $n = [PotatoPC.ShellIcon]::PrivateExtractIcons($File, $Index, $Size, $Size, $h, $id, 1, 0)
+        if ($n -lt 1 -or $h[0] -eq [IntPtr]::Zero) { return $null }
+        try {
+            $ico = [System.Drawing.Icon]::FromHandle($h[0])
+            $bmp = $ico.ToBitmap(); $ms = New-Object System.IO.MemoryStream
+            $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $out = $ms.ToArray(); $ms.Dispose(); $bmp.Dispose()
+            return , $out
+        } finally { [void][PotatoPC.ShellIcon]::DestroyIcon($h[0]) }
+    } catch { return $null }
+}
+
 function Get-MsiProductIcon {
     # Значок MSI-программы: HKCR\Installer\Products\<упакованный GUID>\ProductIcon.
     param([string]$Guid)

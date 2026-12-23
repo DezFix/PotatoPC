@@ -1,7 +1,7 @@
 ﻿# NAME: Меню F8 при загрузке
 # DESC: Если часто нажимать F8 сразу после включения, появится меню: безопасный режим, безопасный режим с сетью, отладка. Помогает, когда Windows перестала загружаться. Срабатывает при перезагрузке; после «Завершения работы» мешает быстрый запуск
+# TAGS: 1
 # ICON: power
-# RUN: Включить
 # CHECK: (& (Join-Path $env:WINDIR 'System32\bcdedit.exe') /enum '{current}' | Out-String) -match '(?im)^bootmenupolicy\s+Legacy'
 
 #Requires -RunAsAdministrator

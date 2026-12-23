@@ -1,8 +1,6 @@
 ﻿# NAME: Компоненты для старых игр и программ
 # DESC: Ставит .NET Framework 3.5 и DirectPlay - без них многие старые игры и программы (бухгалтерия, учётные системы) пишут об ошибке или не запускаются. Нужен интернет, займёт 5-15 минут
 # ICON: box
-# RUN: Установить
-# BACK: Удалить
 # TIMEOUT: 2400
 # CHECK: Test-Reg 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' 'Install' 1
 

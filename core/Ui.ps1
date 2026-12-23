@@ -905,6 +905,26 @@ function Update-BusyIndicator {
     }
 }
 
+function Enable-MaximizeFix {
+    # Развёрнутое окно без рамки иначе залезает под панель задач. C#-обработчик собирается в фоне
+    # (компиляция ~1 с не тормозит запуск), подключается к окну уже в UI-потоке.
+    Start-BgTask -Name 'Окно' -Silent -Script {
+        if (-not ('PotatoWindow' -as [type])) {
+            Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $AssetsFolder 'PotatoWindow.cs'), [System.Text.Encoding]::UTF8)) -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml -ErrorAction Stop
+        }
+        return $true
+    } -OnDone {
+        param($r, $err)
+        if (-not ('PotatoWindow' -as [type])) { return }
+        try {
+            if (-not [PotatoWindow]::Attach($script:Window)) { return }
+            $script:MaxFixOn = $true
+            # Окно уже развёрнуто (так было при прошлом закрытии) - разворачиваем заново по новым правилам.
+            if ($script:Window.WindowState -eq 'Maximized') { $script:Window.WindowState = 'Normal'; $script:Window.WindowState = 'Maximized' }
+        } catch {}
+    } | Out-Null
+}
+
 function Initialize-ShellEvents {
     $w = $script:Window
     $script:LogBox = $w.FindName('LogBox')
@@ -931,10 +951,12 @@ function Initialize-ShellEvents {
             { $_ -in 'D0', 'NumPad0' } { Set-UiScale -Auto; $e.Handled = $true }
         }
     })
+    $w.Add_Loaded({ Enable-MaximizeFix })
     $w.Add_StateChanged({
-        # WindowStyle=None в развёрнутом виде вылезает за край экрана на ~7 px.
+        # WindowStyle=None в развёрнутом виде вылезает за край экрана на ~7 px. С PotatoWindow
+        # (assets\PotatoWindow.cs) окно встаёт ровно в рабочую область - отступ не нужен.
         $rb = $script:Window.FindName('RootBorder')
-        $rb.Margin = if ($script:Window.WindowState -eq 'Maximized') { New-Thickness 7 } else { New-Thickness 0 }
+        $rb.Margin = if ($script:Window.WindowState -eq 'Maximized' -and -not $script:MaxFixOn) { New-Thickness 7 } else { New-Thickness 0 }
         $script:Window.FindName('MaxIcon').Data = [System.Windows.Media.Geometry]::Parse($(if ($script:Window.WindowState -eq 'Maximized') { 'M2.5,0.5 H9.5 V7.5 M0.5,2.5 H7.5 V9.5 H0.5 Z' } else { 'M0.5,0.5 H9.5 V9.5 H0.5 Z' }))
     })
     $w.FindName('LogToggleBtn').Add_Click({ Set-LogVisible ($script:LogPanel.Visibility -ne 'Visible') })
