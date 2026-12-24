@@ -1,13 +1,15 @@
-# Плагины PotatoPC
+# Plugins
 
-PotatoPC собирается из плагинов двух видов:
+**English** · [Русский](PLUGINS.ru.md)
 
-1. **Твики** — отдельные `.ps1` в `scripts\<NN Раздел>\`. Появляются на странице «Твики».
-2. **Вкладки** — `.ps1` в `pages\`. Появляются в боковом меню.
+PotatoPC consists of two kinds of plugins:
 
-Положите файл в папку и нажмите «Обновить» на странице «Твики» (для вкладок — перезапустите программу).
+1. **Tweaks** are separate `.ps1` files in `scripts\<NN Section>\`. They appear on the **Твики** (Tweaks) page.
+2. **Tabs** are `.ps1` files in `pages\`. They appear in the side menu.
 
-## Твик
+Put the file in the folder and press **Обновить** (Refresh) on the tweaks page. For a tab, restart the program.
+
+## Tweak
 
 `scripts\06 Мои\01_no_bluetooth.ps1`:
 
@@ -33,44 +35,44 @@ try {
 }
 ```
 
-| Поле | Обязательно | Что значит |
+| Field | Required | What it means |
 |---|---|---|
-| `NAME` | да | Название в списке |
-| `DESC` | да | Одна строка: что делает и чем может помешать |
-| `TAGS` | да | `1` — безопасно, `2` — осторожно, `3` — рискованно. Добавьте `win11`, если твик только для Windows 11 |
-| `ICON` | нет | Имя значка: `bolt`, `broom`, `shield`, `eye`, `mem`, `disk`, `power`, `plug`, `lock`… Без него берётся значок раздела |
-| `PRESET` | нет | В какие пресеты входит: `potato`, `office`, `game` (через запятую) |
-| `CHECK` | нет | Выражение PowerShell: `$true`, если твик уже применён. Помощник: `Test-Reg 'HKCU:\Путь' 'Имя' значение` |
-| `UNDO` | нет | Путь к скрипту отката относительно `scripts\`, если он лежит не в папке `Откат` (см. ниже) |
-| `UNDOFOR` | нет | Номер раздела (`01`) для отката, который лежит вне папки `Откат` |
-| `TIMEOUT` | нет | Сколько секунд ждать, по умолчанию 300 |
+| `NAME` | yes | Name in the list |
+| `DESC` | yes | One line: what it does and what it may break |
+| `TAGS` | yes | `1` is safe, `2` is careful, `3` is risky. Add `win11` if the tweak is only for Windows 11 |
+| `ICON` | no | Icon name: `bolt`, `broom`, `shield`, `eye`, `mem`, `disk`, `power`, `plug`, `lock`… Without it, the icon of the section is used |
+| `PRESET` | no | Presets it belongs to: `potato`, `office`, `game`, separated by commas |
+| `CHECK` | no | PowerShell expression: `$true` if the tweak is already applied. Helper: `Test-Reg 'HKCU:\Path' 'Name' value` |
+| `UNDO` | no | Path to the rollback script relative to `scripts\`, if it is not in the `Откат` folder (see below) |
+| `UNDOFOR` | no | Section number (`01`) for a rollback outside the `Откат` folder |
+| `TIMEOUT` | no | How many seconds to wait, 300 by default |
 
-### Откат
+### Rollback
 
-У каждого твика, который меняет настройку, есть свой откат. Он лежит в подпапке `Откат` того же раздела под **тем же именем файла**:
+Every tweak that changes a setting has its own rollback. It is in the `Откат` (Rollback) subfolder of the same section, under **the same file name**:
 
-```
+```text
 scripts\06 Мои\01_no_bluetooth.ps1          твик
 scripts\06 Мои\Откат\01_no_bluetooth.ps1    его откат
 ```
 
-* У строки твика появляется кнопка отката (рядом с кнопкой «код»).
-* Все откаты раздела вместе — это «Откатить раздел» на странице «Твики» и строка раздела на странице «История».
-* Шапка отката: `NAME` (лучше начинать с «Откат: »), `DESC`, `TAGS: 1`. `CHECK` и `PRESET` откату не нужны.
-* У разовых действий (чистка, сброс кэша) отката нет — кнопка будет серой с подсказкой «Разовое действие».
-* Если твик перед изменением сохраняет «как было» в `ProgramData\PotatoPC\backups\<вид>-<дата>.json`, откат берёт **самый ранний** снимок (повторный запуск твика снял бы уже изменённое состояние) и после успешного отката удаляет снимки этого вида.
+- A rollback button appears in the row of the tweak, next to the code button.
+- All rollbacks of a section together are **Откатить раздел** (Roll back the section) on the tweaks page and the row of this section on the history page.
+- Header of a rollback: `NAME` (better to begin with "Откат: "), `DESC`, `TAGS: 1`. It does not need `CHECK` and `PRESET`.
+- One-time actions, such as cleaning or a cache reset, have no rollback. Their button is gray with a hint.
+- If a tweak saves the old state to `ProgramData\PotatoPC\backups\<kind>-<date>.json`, the rollback takes **the earliest** copy, because a second run of the tweak would save an already changed state. After a successful rollback the copies of this kind are deleted.
 
-Правила:
+### Rules
 
-* Скрипт запускается отдельным процессом `powershell.exe` от администратора. Результат — код выхода: `0` успех, иначе ошибка.
-* Всё, что скрипт пишет через `Write-Output`, видно в журнале внизу окна.
-* Сохраняйте файл в **UTF-8 с BOM**, иначе Windows PowerShell 5.1 испортит кириллицу.
-* Делайте скрипт повторяемым: второй запуск не должен ломать то, что сделал первый.
-* Прежде чем менять настройку, сохраните старое значение в `$env:ProgramData\PotatoPC\backups` — так откат вернёт именно то, что было.
-* Файлы, которых нет в `SHA256SUMS`, помечаются как «Сторонний плагин». Перед запуском приложение перечисляет их отдельно.
-* Папки, имя которых начинается с `_`, на странице «Твики» не показываются. `scripts\_fixes\` - разовые починки «если сломалось» для вкладки «Ремонт»: `<имя>.ps1` с той же шапкой (`NAME`, `DESC`, `ICON`, `CHECK`) и возврат `<имя>.undo.ps1`. Надписи кнопок можно задать необязательными `# RUN:` и `# BACK:`, время - `# TIMEOUT:`. `scripts\_workshop\` - скрипты для «Мастерской Potato» на странице «Программы».
+- The script runs in a separate `powershell.exe` process as administrator. The result is the exit code: `0` is success, anything else is an error.
+- Everything the script writes with `Write-Output` is shown in the log at the bottom of the window.
+- Save the file in **UTF-8 with BOM**, otherwise Windows PowerShell 5.1 spoils Cyrillic.
+- Make the script repeatable: a second run must not break what the first one did.
+- Before changing a setting, save the old value to `$env:ProgramData\PotatoPC\backups`. Then the rollback returns exactly what was there.
+- Files that are not in `SHA256SUMS` are marked as third-party plugins. The program lists them separately before running.
+- Folders whose names begin with `_` are not shown on the tweaks page. `scripts\_fixes\` holds one-time fixes for the **Ремонт** (Repair) tab: `<name>.ps1` with the same header (`NAME`, `DESC`, `ICON`, `CHECK`) and `<name>.undo.ps1` to return. Button labels can be set with the optional `# RUN:` and `# BACK:`, the time with `# TIMEOUT:`. `scripts\_workshop\` holds scripts for the workshop on the **Программы** (Programs) page.
 
-## Вкладка
+## Tab
 
 `pages\85_hello.ps1`:
 
@@ -95,11 +97,11 @@ function Build-Page_hello {
 function Show-Page_hello { param($Arg) }
 ```
 
-* `ORDER` задаёт место в меню. У встроенных вкладок порядок 10…90.
-* `# NAV: footer` ставит пункт в нижнюю часть меню.
-* Долгую работу выносите в `Start-BgTask`, иначе окно зависнет. `-OnDone` выполняется в окне, и в нём можно менять элементы.
-* Конструктор интерфейса — `core\Ui.ps1`:
-  * блоки: `New-Card`, `New-Section`, `New-Row`, `New-Button`, `New-CheckBox`, `New-Toggle`, `New-Badge`, `New-StatCard`, `New-Meter`, `New-Hint`;
-  * диалоги: `Show-Confirm`, `Show-Info`, `Show-FormDialog`.
-* Журнал: `Write-Log 'текст' 'ok'` (уровни `info`, `ok`, `warn`, `err`). История действий: `Add-History -Kind 'my' -Name 'что сделано'`.
-* Состояние страницы храните в `$script:`-переменной: обработчики кнопок видят только её.
+- `ORDER` sets the place in the menu. Built-in tabs use 10 to 95.
+- `# NAV: footer` puts the item at the bottom of the menu.
+- Run long work in `Start-BgTask`, otherwise the window freezes. `-OnDone` runs in the window, so you can change its elements there.
+- Interface elements are in `core\Ui.ps1`:
+  - blocks: `New-Card`, `New-Section`, `New-Row`, `New-Button`, `New-CheckBox`, `New-Toggle`, `New-Badge`, `New-StatCard`, `New-Meter`, `New-Hint`;
+  - dialogs: `Show-Confirm`, `Show-Info`, `Show-FormDialog`.
+- Log: `Write-Log 'text' 'ok'` (levels `info`, `ok`, `warn`, `err`). History of actions: `Add-History -Kind 'my' -Name 'what was done'`.
+- Keep the state of the page in a `$script:` variable: button handlers see only it.

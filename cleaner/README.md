@@ -1,32 +1,42 @@
-# Источники путей очистки
-Часть путей взята из открытых правил [Kudu](https://github.com/AdventDevInc/kudu)
-(`rules/win32/*.json`, MIT License, (c) AdventDevInc) и переработана:
-русские названия, курированный безопасный набор, наш формат.
+# Cleaning rules
 
-Ещё часть путей (Яндекс Браузер, WhatsApp, Adobe, Office, OneDrive, NVIDIA App,
-периферия Logitech/Razer/Corsair/SteelSeries и др.) взята из
-[Winapp2.ini](https://github.com/MoscaDotTo/Winapp2) (CC BY-SA 4.0,
-(c) проект winapp2) и отобрана вручную: только кэши, логи и отчёты о сбоях.
-Пароли, куки, историю, недавние файлы и резервные копии документов из winapp2
-не берём, ключи реестра тоже.
+**English** · [Русский](README.ru.md)
 
-## Маски
-Путь может заканчиваться маской в духе winapp2 `FileKey`:
+Where the paths in `rules.json` come from, how masks work and what PotatoPC never cleans.
 
-    "${APPDATA}/Adobe|*.log|RECURSE"   - все *.log в папке и подпапках
-    "${APPDATA}/AnyDesk|ad.trace"      - только этот файл в папке
+## Sources
 
-Без `RECURSE` смотрится только сама папка. Несколько масок - через `;`.
-Маску на весь пункт можно задать полем `"Mask"` (и `"Recurse": true`).
-С маской папки не удаляются, только подходящие файлы. Защита CleanGuard
-(свои папки, Документы и т.п., ссылки) действует как и без маски.
+| Source | What was taken | License |
+|---|---|---|
+| [Kudu](https://github.com/AdventDevInc/kudu), `rules/win32/*.json` | Part of the paths, reworked: Russian names, a safe selection, our format | MIT, (c) AdventDevInc |
+| [Winapp2.ini](https://github.com/MoscaDotTo/Winapp2) | Paths for Yandex Browser, WhatsApp, Adobe, Office, OneDrive, NVIDIA App, Logitech, Razer, Corsair, SteelSeries and others, chosen by hand | CC BY-SA 4.0, (c) winapp2 project |
 
-Сознательно НЕ чистим (в отличие от Kudu):
-- Prefetch — ускоряет запуск, чистка вредит;
-- Windows.old — нужна для отката системы;
-- Minidump — нужны нашей же диагностике BSOD;
-- Installer $PatchCache$ — ломает удаление программ;
-- WinSxS — только через DISM, не файлами;
-- Журналы событий (.evtx) — нужны диагностике;
-- Данные Defender — не трогаем антивирус;
-- Сессии и пароли (Telegram tdata, браузерные пароли/куки) — только кэши.
+Only caches, logs and crash reports are taken from Winapp2. Passwords, cookies, history, recent files, document backups and registry keys are not.
+
+## Masks
+
+A path can end with a mask, as in the `FileKey` of winapp2:
+
+```text
+"${APPDATA}/Adobe|*.log|RECURSE"   all *.log files in the folder and its subfolders
+"${APPDATA}/AnyDesk|ad.trace"      only this file
+```
+
+- Without `RECURSE` only the folder itself is checked.
+- Separate several masks with `;`.
+- A mask for the whole item is set by the `"Mask"` field, and `"Recurse": true` adds subfolders.
+- With a mask, only matching files are deleted and folders stay.
+- `CleanGuard` protects user folders, Documents and links with a mask and without it.
+
+## What is never cleaned
+
+| What | Why |
+|---|---|
+| Prefetch | It speeds up the start of programs |
+| Windows.old | Needed to return to the previous version of Windows |
+| Minidump | Needed to find the cause of blue screens |
+| Installer `$PatchCache$` | Without it programs cannot be removed |
+| WinSxS | Cleaned only with DISM, not by deleting files |
+| Event logs (`.evtx`) | Needed for diagnostics |
+| Microsoft Defender data | The antivirus is not touched |
+| Sessions and passwords | Telegram, browser passwords and cookies. Only caches are cleaned |
