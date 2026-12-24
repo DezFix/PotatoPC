@@ -1181,7 +1181,7 @@ function Update-NetInfoTab {
                 [void]$chips.Children.Add($c)
             }
             [void]$b.Children.Add($chips)
-            $in = New-TextInput -Placeholder 'Сайт или IP, например google.com' -Width 320 -Text $ui.TracePick
+            $in = New-TextInput -Placeholder 'Сайт или IP, например google.com' -Clear -Width 320 -Text $ui.TracePick
             $go = New-Button -Text 'Проверить путь' -Icon 'play' -Kind Primary -OnClick { Start-NetTrace }
             $ui.TraceIn = $in; $ui.TraceBtn = $go
             $go.Margin = New-Thickness 10, 0, 0, 0

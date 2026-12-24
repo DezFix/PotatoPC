@@ -17,7 +17,7 @@ function Build-Page_startup {
     [void]$L.Body.Children.Add((New-Grid -Columns 3 -Items @($ui.On.Root, $ui.Boot.Root, $ui.Gain.Root)))
     $ui.ChipPanel = New-Object System.Windows.Controls.WrapPanel
     [void]$L.Body.Children.Add($ui.ChipPanel)
-    $ui.Search = New-TextInput -Placeholder 'Поиск' -Width 220
+    $ui.Search = New-TextInput -Placeholder 'Поиск' -Clear -Width 220
     $ui.Search.Add_TextChanged({ Update-StartupFilter })
     $L.HeaderRight.Children.Insert(0, $ui.Search)
     $ui.Search.Margin = New-Thickness 0

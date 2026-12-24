@@ -226,9 +226,29 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-                        <Grid Margin="{TemplateBinding Padding}">
-                            <TextBlock x:Name="ph" Text="{TemplateBinding Tag}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
-                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ph" Text="{TemplateBinding Tag}" Margin="{TemplateBinding Padding}" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+                            <!-- Отступ (Padding) TextBox ставит в PART_ContentHost сам: зададим здесь ещё раз - текст уедет вправо от подсказки.
+                                 Margin -2 убирает встроенный отступ строки текста. -->
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="-2,0" VerticalAlignment="Center"/>
+                            <!-- Крестик «стереть»: показывает New-TextInput -Clear, когда в поле что-то есть. -->
+                            <Button x:Name="clr" Grid.Column="1" Width="28" Height="28" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed"
+                                    Focusable="False" Cursor="Hand" ToolTip="Очистить">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="cb" Background="Transparent" CornerRadius="6">
+                                            <Path x:Name="cx" Data="M0,0 L9,9 M9,0 L0,9" Stroke="{StaticResource Muted}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cb" Property="Background" Value="{StaticResource Hover}"/><Setter TargetName="cx" Property="Stroke" Value="{StaticResource Text}"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -252,7 +272,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="PasswordBox">
                     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="-2,0" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>

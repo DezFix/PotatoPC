@@ -646,7 +646,7 @@ function Build-Page_look {
     $ui.Apply = New-Button -Text 'Применить' -Icon 'check' -Kind Primary -OnClick { Invoke-LookApplyUi }
     $bar = New-ActionBar -Right @($ui.Reset, $ui.Apply)
     $ui.Bar = $bar
-    $ui.Search = New-TextInput -Placeholder 'Найти настройку: секунды, значки, Пуск…' -Width 300
+    $ui.Search = New-TextInput -Placeholder 'Найти настройку: секунды, значки, Пуск…' -Clear -Width 300
     $ui.Search.Add_TextChanged({ $script:LkUi.Q = ([string]$this.Text).Trim(); if (-not $script:LkUi.NoSearchEvent) { Update-LookPanel; Update-LookPreviewOnly } })
     $L = New-PageLayout -Title 'Внешний вид' -Subtitle ('Определено: ' + $WinInfo.Name + ' · ' + $ui.Spec.Count + ' настроек. На ПК ничего не меняется, пока не нажмёте «Применить».') -HeaderRight @($ui.Search) -ActionBar $bar.Root
 

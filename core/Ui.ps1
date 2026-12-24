@@ -285,11 +285,21 @@ function New-Radio {
 }
 
 function New-TextInput {
-    param([string]$Placeholder = '', [double]$Width = [double]::NaN, [string]$Text = '')
+    param([string]$Placeholder = '', [double]$Width = [double]::NaN, [string]$Text = '', [switch]$Clear)
+    # -Clear: крестик справа, который стирает написанное (для поиска).
     $t = New-Object System.Windows.Controls.TextBox
     $t.Style = $script:Window.FindResource('Input')
     $t.Tag = $Placeholder; $t.Text = $Text
     if (-not [double]::IsNaN($Width)) { $t.Width = $Width }
+    if ($Clear) {
+        [void]$t.ApplyTemplate()
+        $x = $t.Template.FindName('clr', $t)
+        if ($x) {
+            $x.Add_Click({ $in = $this.TemplatedParent; $in.Clear(); [void]$in.Focus() })
+            if ($Text) { $x.Visibility = 'Visible' }
+            $t.Add_TextChanged({ $c = $this.Template.FindName('clr', $this); if ($c) { $c.Visibility = if ($this.Text) { 'Visible' } else { 'Collapsed' } } })
+        }
+    }
     return $t
 }
 

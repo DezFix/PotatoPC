@@ -8,7 +8,7 @@ $script:PgUi = $null
 function Build-Page_programs {
     $ui = @{ Tab = 'install'; Cat = ''; Source = 'all'; HideInst = $false; CatBtns = @{}; SrcBtns = @{}; Checks = @{}; UpdChecks = @{}; Installed = @{}; Tabs = @{}; IconTargets = (New-Object System.Collections.ArrayList); IconData = $null }
     $script:PgUi = $ui
-    $ui.Search = New-TextInput -Placeholder 'Название или задача: моды, яркость' -Width 290
+    $ui.Search = New-TextInput -Placeholder 'Название или задача: моды, яркость' -Clear -Width 290
     $ui.Search.Add_TextChanged({ Update-ProgramFilter })
     $ui.Search.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Start-ProgramSearch } })
     $ab = New-ActionBar

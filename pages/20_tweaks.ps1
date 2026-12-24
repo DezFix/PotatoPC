@@ -9,7 +9,7 @@ $script:TweakListStale = $false
 
 function Build-Page_tweaks {
     $ui = @{ Rows = @{}; Sections = @{}; Chips = @{}; Filter = 'all'; PresetChips = @{} }
-    $ui.Search = New-TextInput -Placeholder 'Поиск по твикам' -Width 260
+    $ui.Search = New-TextInput -Placeholder 'Поиск по твикам' -Clear -Width 260
     $ui.Search.Add_TextChanged({ Update-TweakFilter })
     $reload = New-Button -Text 'Обновить' -Icon 'refresh' -ToolTip 'Перечитать папку scripts (например, после добавления плагина)' -OnClick { Initialize-TweakList -Reload }
     $setBtn = New-Button -Text 'Набор' -Icon 'save' -ToolTip 'Сохранить отмеченные твики в файл или загрузить набор - чтобы настроить другие ПК так же' -OnClick {

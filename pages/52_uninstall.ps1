@@ -280,7 +280,7 @@ function Remove-ProgramLeftovers {
 function Build-Page_uninstall {
     $ui = @{ Rows = @{}; Kind = 'win32'; Sort = 'size'; Items = @(); Left = @{} }
     $script:UnUi = $ui
-    $ui.Search = New-TextInput -Placeholder 'Поиск по названию или издателю' -Width 280
+    $ui.Search = New-TextInput -Placeholder 'Поиск по названию или издателю' -Clear -Width 280
     $ui.Search.Add_TextChanged({ Update-UninstallFilter })
     $refresh = New-Button -Text 'Обновить' -Icon 'refresh' -OnClick { Update-UninstallPage }
     $ui.SilentChk = New-CheckBox -Text 'Тихо, если программа умеет' -ToolTip 'Без окон деинсталлятора. Работает для MSI и программ, которые сообщают тихую команду удаления'
