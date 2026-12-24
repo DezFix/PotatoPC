@@ -20,7 +20,7 @@ PotatoPC finds what slows a computer down and helps to fix it. It is made first 
 - **System score.** Speed, cleanliness, privacy and security from 0 to 100, with a list of problems and ways to fix them.
 - **Tweaks.** Ready sets for a weak PC, office and games. You can see what a tweak changes, whether it is applied, and undo it.
 - **Cleaning.** Temporary files, caches of browsers, games and programs. Your own folders are protected.
-- **Programs and drivers.** Installs and updates programs with winget, removes them with their leftovers, updates and backs up drivers.
+- **Programs and drivers.** Installs programs from winget and GitHub, updates them, removes them with their leftovers, updates and backs up drivers.
 - **Network.** Speed, step-by-step diagnostics, choice of a fast DNS.
 - **Repair.** Fixes Windows, the network, updates, sound and printing.
 - **PC test.** Processor, heat, memory, disk, battery and video, with a report for a client.

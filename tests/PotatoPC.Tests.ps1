@@ -12,6 +12,7 @@ BeforeAll {
     . (Join-Path $CoreDir 'Runtime.ps1')
     . (Join-Path $CoreDir 'Plugins.ps1')
     . (Join-Path $CoreDir 'Winget.ps1')
+    . (Join-Path $CoreDir 'GitHub.ps1')
     . (Join-Path $CoreDir 'Workshop.ps1')
     . (Join-Path $CoreDir 'Profiles.ps1')
     $script:AllPs1 = @(Get-ChildItem -LiteralPath $Root -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -notmatch '[\\/](_archive_v6|\.git)[\\/]' })
@@ -347,5 +348,53 @@ Describe 'Исправленные ошибки' {
     It 'одна функция не объявлена в двух файлах core и pages' {
         $names = foreach ($f in @(Get-ChildItem -Path (Join-Path $Root 'core'), (Join-Path $Root 'pages') -Filter '*.ps1')) { foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '(?m)^function ([\w-]+)')) { $m.Groups[1].Value } }
         @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Каталог программ и GitHub' {
+    It 'у каждой программы есть имя, Id, описание и сайт, Id не повторяются' {
+        $apps = @((Get-AppCatalog).Categories.Values | ForEach-Object { $_ })
+        $apps.Count | Should -BeGreaterThan 100
+        @($apps | Where-Object { -not $_.Name -or -not $_.Id -or -not $_.Desc -or -not $_.Site }).Count | Should -Be 0
+        @($apps | Group-Object { $_.Id } | Where-Object { $_.Count -gt 1 }).Count | Should -Be 0
+        @($apps | Where-Object { $_.Id -like 'gh:*' -and (ConvertTo-GitHubRepo $_.Id) -ne $_.Repo }).Count | Should -Be 0
+    }
+    It 'разбирает ссылки на проект' {
+        ConvertTo-GitHubRepo 'https://github.com/PrismLauncher/PrismLauncher/releases' | Should -Be 'PrismLauncher/PrismLauncher'
+        ConvertTo-GitHubRepo 'gh:rustdesk/rustdesk' | Should -Be 'rustdesk/rustdesk'
+        ConvertTo-GitHubRepo 'https://evil.com/a/b' | Should -Be ''
+        ConvertTo-GitHubRepo 'a/../b' | Should -Be ''
+    }
+    It 'выбирает установщик под этот ПК' {
+        $as = @('app-1.0-aarch64.msi', 'app-1.0-x86-sciter.exe', 'app-1.0-x86_64.exe', 'app-1.0-x86_64.msi', 'app-linux.exe', 'app-portable-x64.exe') | ForEach-Object { [pscustomobject]@{ name = $_ } }
+        (Select-GitHubAsset -Assets $as -Arch x64).name | Should -Be 'app-1.0-x86_64.msi'
+        (Select-GitHubAsset -Assets $as -Arch x86).name | Should -Be 'app-1.0-x86-sciter.exe'
+        (Select-GitHubAsset -Assets $as -Arch arm64).name | Should -Be 'app-1.0-aarch64.msi'
+        Select-GitHubAsset -Assets @([pscustomobject]@{ name = 'app.AppImage' }) | Should -BeNullOrEmpty
+    }
+    It 'узнаёт тип установщика' {
+        $file = Join-Path $env:TEMP ('potato-kind-' + [guid]::NewGuid().ToString('N') + '.exe')
+        try {
+            foreach ($case in @(@('xx Nullsoft.NSIS.exehead', 'nsis'), @('xx Inno Setup', 'inno'), @('xx .wixburn', 'burn'), @('MZ simple', ''))) {
+                [System.IO.File]::WriteAllText($file, $case[0])
+                Get-InstallerKind -Path $file | Should -Be $case[1]
+            }
+        } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    }
+    It 'не ставит файл с чужой контрольной суммой' {
+        Mock Save-GitHubAsset { [System.IO.File]::WriteAllText($Path, 'bad') }
+        Mock Invoke-ProcessLive { throw 'не должен запускаться' }
+        Mock Add-History {}
+        $relx = @{ Repo = 'a/b'; Tag = 'v1'; Date = ''; Asset = @{ Name = 'b-setup.exe'; Url = 'https://github.com/a/b/releases/download/v1/b-setup.exe'; Size = 3; Sha256 = ('0' * 64) } }
+        $res1 = Install-GitHubApp -Repo 'a/b' -Release $relx
+        $res1.Ok | Should -Be $false
+        $res1.Why | Should -Match 'сумма'
+        $relx.Asset.Sha256 = ''
+        (Install-GitHubApp -Repo 'a/b' -Release $relx).Why | Should -Match 'не указал'
+    }
+    It 'находит главный exe программы без установщика' {
+        $fl = @(@{ Name = 'Updater.exe'; Length = 900 }, @{ Name = 'AyuGram.exe'; Length = 500 }, @{ Name = 'big.exe'; Length = 800 }) | ForEach-Object { [pscustomobject]$_ }
+        (Select-PortableExe -Files $fl -Name 'AyuGram').Name | Should -Be 'AyuGram.exe'
+        (Select-PortableExe -Files $fl -Name 'Другое').Name | Should -Be 'big.exe'
     }
 }

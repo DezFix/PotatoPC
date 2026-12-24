@@ -14,7 +14,7 @@ What is in each section and how to run PotatoPC in different ways. The interface
 | **Очистка** (Cleaning) | Temporary files, caches, Recycle Bin, shaders, a report on what was deleted |
 | **Реестр** (Registry) | Traces of viruses, startup entries and tasks that lead nowhere, broken menu items. A copy is saved before a change |
 | **Автозагрузка** (Startup) | Programs, tasks and services, their effect on startup time |
-| **Программы** (Programs) | Install, search and update with winget. The workshop installs Microsoft Office and components for old games |
+| **Программы** (Programs) | A catalog of 170 programs, search in winget and on GitHub, updates with winget. The workshop installs Microsoft Office and components for old games |
 | **Удаление программ** (Uninstall) | Programs and Store apps, removal of several at once, search for leftovers |
 | **Драйверы** (Drivers) | Signed drivers from Microsoft Update, devices with errors, backup and restore |
 | **Сеть** (Network) | Speed, diagnostics, reset, DNS, saved Wi-Fi passwords, connections, tracing |

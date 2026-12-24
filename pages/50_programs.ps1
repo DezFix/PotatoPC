@@ -6,17 +6,27 @@
 $script:PgUi = $null
 
 function Build-Page_programs {
-    $ui = @{ Tab = 'install'; Checks = @{}; UpdChecks = @{}; Installed = @{}; Tabs = @{}; IconTargets = (New-Object System.Collections.ArrayList); IconData = $null }
+    $ui = @{ Tab = 'install'; Cat = ''; Source = 'all'; HideInst = $false; CatBtns = @{}; SrcBtns = @{}; Checks = @{}; UpdChecks = @{}; Installed = @{}; Tabs = @{}; IconTargets = (New-Object System.Collections.ArrayList); IconData = $null }
     $script:PgUi = $ui
-    $ui.Search = New-TextInput -Placeholder 'Найти программу' -Width 260
+    $ui.Search = New-TextInput -Placeholder 'Название или задача: моды, яркость' -Width 290
     $ui.Search.Add_TextChanged({ Update-ProgramFilter })
-    $ui.Search.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Start-WingetSearch } })
+    $ui.Search.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Start-ProgramSearch } })
     $ab = New-ActionBar
     $ui.Bar = $ab
     $ui.ActBtn = New-Button -Text 'Установить' -Icon 'plus' -Kind Primary -OnClick { Start-ProgramAction }
+    $ui.ClearBtn = New-Button -Text 'Очистить' -Kind Ghost -OnClick { Clear-ProgramSelection }
+    $ui.ClearBtn.VerticalAlignment = 'Center'
+    [void]$ab.Right.Children.Add($ui.ClearBtn)
+    $ui.ActBtn.Margin = New-Thickness 10, 0, 0, 0
     [void]$ab.Right.Children.Add($ui.ActBtn)
+    # Выбранные программы кнопками: нажал - убрал.
+    [System.Windows.Controls.DockPanel]::SetDock($ab.Text, 'Left')
+    $ui.Chips = New-Stack -Orientation Horizontal -Margin (14, 0, 0, 0)
+    $ui.Chips.ClipToBounds = $true
+    [void]$ab.Root.Child.Children.Add($ui.Chips)
     $refresh = New-Button -Text 'Обновить' -Icon 'refresh' -ToolTip 'Перечитать установленные программы и обновления' -OnClick { $script:PgUi.UpdLoaded = $false; Update-ProgramInstalled }
-    $L = New-PageLayout -Title 'Программы' -Subtitle 'Установка и обновление через winget - без сайтов, рекламы и галочек «установить заодно»' -HeaderRight @($ui.Search, $refresh) -ActionBar $ab.Root
+    $L = New-PageLayout -Title 'Программы' -Subtitle 'Отметьте нужное и нажмите «Установить»: всё поставится само, без рекламы и программ «заодно»' -HeaderRight @($ui.Search, $refresh) -ActionBar $ab.Root
+    $ui.Scroll = $L.Scroll
 
     $tabs = New-Stack -Orientation Horizontal -Margin (0, 0, 0, 18)
     foreach ($t in @(@('install', 'Установить'), @('workshop', 'Мастерская'), @('updates', 'Обновления'))) {
@@ -49,28 +59,63 @@ function Build-Page_programs {
     $ui.Missing.Visibility = 'Collapsed'
     [void]$L.Body.Children.Add($ui.Missing)
 
-    # Вкладка «Установить»
-    $ui.InstallPane = New-Stack
+    # Вкладка «Установить»: слева категории, справа карточки
     $cat = Get-AppCatalog
     $ui.Catalog = $cat
     $ui.CatPanels = @()
-    foreach ($cname in $cat.Categories.Keys) {
-        $hdr = New-Text -Text $cname.ToUpper() -Size 12 -Color 'Muted' -Weight 'SemiBold' -Margin (0, 4, 0, 10)
-        $tiles = @()
-        foreach ($a in $cat.Categories[$cname]) {
-            $tiles += New-ProgramTile -App $a
-        }
-        $grid = New-Grid -Columns 3 -Items $tiles -Gap 10
-        $panel = New-Stack -Children @($hdr, $grid)
-        [void]$ui.InstallPane.Children.Add($panel)
-        $ui.CatPanels += @{ Panel = $panel; Grid = $grid }
+    $ui.InstallPane = New-Object System.Windows.Controls.Grid
+    $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = 'Auto'
+    [void]$ui.InstallPane.ColumnDefinitions.Add($c1)
+    [void]$ui.InstallPane.ColumnDefinitions.Add((New-Object System.Windows.Controls.ColumnDefinition))
+    $ui.Rail = New-Stack -Margin (0, 0, 16, 0)
+    $ui.Rail.Width = 190
+    $ui.Rail.VerticalAlignment = 'Top'
+    $ui.Rail.RenderTransform = New-Object System.Windows.Media.TranslateTransform
+    foreach ($cname in @('') + @($cat.Categories.Keys)) { [void]$ui.Rail.Children.Add((New-ProgramCatButton -Name $cname)) }
+    [void]$ui.InstallPane.Children.Add($ui.Rail)
+    $ui.Scroll.Add_ScrollChanged({ Update-ProgramRail })
+    $ui.Scroll.Add_SizeChanged({ Update-ProgramRail; Update-ProgramChips })
+
+    $main = New-Stack
+    [System.Windows.Controls.Grid]::SetColumn($main, 1)
+    $src = New-Object System.Windows.Controls.WrapPanel
+    $src.Margin = New-Thickness 0, 0, 0, 8
+    foreach ($x in @(@('all', 'Все источники', 'Весь каталог'), @('github', 'Только GitHub', 'Программы, которые скачиваются с официальной страницы на GitHub'), @('winget', 'Только winget', 'Остальные программы: winget скачивает их с сайтов разработчиков'))) {
+        $b = New-Button -Text $x[1] -Kind Chip -Tag $x[0] -ToolTip $x[2] -OnClick { $script:PgUi.Source = [string]$this.Tag; Clear-ProgramSearch; Update-ProgramFilter }
+        $ui.SrcBtns[$x[0]] = $b
+        [void]$src.Children.Add($b)
     }
+    $ui.HideBtn = New-Button -Text 'Скрыть установленные' -Kind Chip -OnClick { $script:PgUi.HideInst = -not $script:PgUi.HideInst; Update-ProgramFilter }
+    $ui.HideBtn.Margin = New-Thickness 12, 0, 0, 8
+    [void]$src.Children.Add($ui.HideBtn)
+    [void]$main.Children.Add($src)
+    foreach ($cname in $cat.Categories.Keys) {
+        $hdr = New-Text -Text $cname -Size 15 -Weight 'SemiBold' -Margin (0, 2, 0, 10)
+        $tiles = @()
+        foreach ($a in $cat.Categories[$cname]) { $tiles += New-ProgramTile -App $a -Category $cname }
+        $grid = New-Grid -Columns 3 -Items $tiles -Gap 10
+        # Узкое окно - меньше колонок, широкое - больше.
+        $grid.Add_SizeChanged({
+            $n = [int][Math]::Max(1, [Math]::Min(6, [Math]::Floor($this.ActualWidth / 235)))
+            if ($this.Columns -ne $n) { $this.Columns = $n }
+        })
+        $panel = New-Stack -Margin (0, 0, 0, 8) -Children @($hdr, $grid)
+        [void]$main.Children.Add($panel)
+        $ui.CatPanels += @{ Panel = $panel; Name = $cname }
+    }
+    $ui.NoneText = New-Text -Text '' -Size 14 -Color 'Muted' -Wrap -Margin (0, 6, 0, 14)
+    $ui.NoneText.Visibility = 'Collapsed'
+    [void]$main.Children.Add($ui.NoneText)
     $ui.SearchPane = New-Section -Title 'Найдено в winget'
     $ui.SearchPane.Root.Visibility = 'Collapsed'
-    [void]$ui.InstallPane.Children.Add($ui.SearchPane.Root)
-    $ui.SearchBtn = New-Button -Text 'Искать в каталоге winget' -Icon 'search' -Kind Ghost -OnClick { Start-WingetSearch }
+    [void]$main.Children.Add($ui.SearchPane.Root)
+    $ui.GhPane = New-Section -Title 'Найдено на GitHub'
+    $ui.GhPane.Root.Visibility = 'Collapsed'
+    [void]$main.Children.Add($ui.GhPane.Root)
+    $ui.SearchBtn = New-Button -Text 'Искать' -Icon 'search' -OnClick { Start-ProgramSearch }
     $ui.SearchBtn.HorizontalAlignment = 'Left'
-    [void]$ui.InstallPane.Children.Add($ui.SearchBtn)
+    [void]$main.Children.Add($ui.SearchBtn)
+    [void]$ui.InstallPane.Children.Add($main)
     [void]$L.Body.Children.Add($ui.InstallPane)
 
     # Вкладка «Мастерская»: наши установщики (Office, компоненты Windows и то, что добавится потом)
@@ -89,34 +134,88 @@ function Build-Page_programs {
     [void]$L.Body.Children.Add($ui.InstPane.Root)
 
     $script:PgUi = $ui
+    Update-ProgramFilter
     Set-ProgramTab -Tab 'install'
     return $L.Root
 }
 
+function New-ProgramCatButton {
+    # Строка списка категорий: название и сколько программ. '' - весь каталог.
+    param([string]$Name)
+    $n = New-Text -Text '' -Size 12 -Color 'Muted' -Margin (8, 0, 0, 0)
+    [System.Windows.Controls.DockPanel]::SetDock($n, 'Right')
+    $t = New-Object System.Windows.Controls.TextBlock
+    $t.Text = if ($Name) { $Name } else { 'Все программы' }
+    $t.TextTrimming = 'CharacterEllipsis'; $t.VerticalAlignment = 'Center'
+    $dp = New-Object System.Windows.Controls.DockPanel
+    [void]$dp.Children.Add($n); [void]$dp.Children.Add($t)
+    $b = New-Object System.Windows.Controls.Button
+    $b.Style = $script:Window.FindResource('BtnNav')
+    $b.MinHeight = 34; $b.FontSize = 13; $b.Tag = $Name; $b.Content = $dp
+    $b.Add_Click({
+        $ui = $script:PgUi
+        $ui.Cat = [string]$this.Tag
+        if ($ui.Search.Text) { $ui.Search.Text = '' }   # сам вызовет Update-ProgramFilter
+        Update-ProgramFilter
+        $ui.Scroll.ScrollToTop()
+    })
+    $script:PgUi.CatBtns[$Name] = @{ Button = $b; Count = $n }
+    return $b
+}
+
+function Update-ProgramRail {
+    # Список категорий остаётся на виду, пока карточки прокручиваются.
+    $ui = $script:PgUi
+    if (-not $ui -or -not $ui.Rail -or $ui.InstallPane.Visibility -ne 'Visible') { return }
+    try {
+        $top = $ui.InstallPane.TranslatePoint((New-Object System.Windows.Point 0, 0), $ui.Scroll.Content).Y + $ui.Scroll.Content.Margin.Top
+        $h = $ui.Rail.ActualHeight
+        # Список выше окна - сначала даём докрутить его до конца.
+        $over = [Math]::Max(0, $h + 24 - $ui.Scroll.ViewportHeight)
+        $y = $ui.Scroll.VerticalOffset - $top + 12 - $over
+        $ui.Rail.RenderTransform.Y = [Math]::Max(0, [Math]::Min($y, [Math]::Max(0, $ui.InstallPane.ActualHeight - $h)))
+    } catch {}
+}
+
 function New-ProgramTile {
-    param($App, [switch]$Search)
-    $chk = New-CheckBox -Tag $App.Id -OnChange { Update-ProgramSelection }
-    $sp = New-Stack
-    [void]$sp.Children.Add((New-Text -Text $App.Name -Size 14 -Weight 'SemiBold'))
-    [void]$sp.Children.Add((New-Text -Text $App.Id -Size 11 -Color 'Muted' -Mono))
-    $state = New-Text -Text '' -Size 11 -Color 'Ok'
-    $g = New-Object System.Windows.Controls.DockPanel
+    param($App, [string]$Category = '')
+    $chk = New-CheckBox -Tag $App.Id -OnChange { Update-ProgramTile -Id ([string]$this.Tag); Update-ProgramSelection }
+    $chk.VerticalAlignment = 'Top'
+    [System.Windows.Controls.DockPanel]::SetDock($chk, 'Right')
     $ic = New-AppIcon -Name $App.Name -Size 34
     $ic.Margin = New-Thickness 0, 0, 12, 0
+    $ic.VerticalAlignment = 'Top'
     [System.Windows.Controls.DockPanel]::SetDock($ic, 'Left')
-    $rp = New-Stack -Orientation Horizontal -Children @($state, $chk)
-    $rp.VerticalAlignment = 'Center'
-    $state.Margin = New-Thickness 0, 0, 8, 0
-    [System.Windows.Controls.DockPanel]::SetDock($rp, 'Right')
-    [void]$g.Children.Add($ic); [void]$g.Children.Add($rp); [void]$g.Children.Add($sp)
-    $card = New-Card -Child $g -Padding (12, 10, 12, 10) -Background 'Panel'
-    $card.ToolTip = $App.Desc
+    $desc = New-Text -Text $App.Desc -Size 12 -Color 'Muted' -Wrap -Margin (0, 2, 0, 0)
+    $state = New-Text -Text '' -Size 11 -Color 'Ok' -Weight 'SemiBold'
+    $marks = New-Stack -Orientation Horizontal -Margin (0, 6, 0, 0)
+    $bd = if ($App.Repo) { New-Badge 'GitHub' 'info' } else { New-Badge 'winget' 'muted' }
+    $bd.Margin = New-Thickness 0, 0, 8, 0
+    [void]$marks.Children.Add($bd); [void]$marks.Children.Add($state)
+    $sp = New-Stack -Children @((New-Text -Text $App.Name -Size 14 -Weight 'SemiBold'), $desc, $marks)
+    $g = New-Object System.Windows.Controls.DockPanel
+    [void]$g.Children.Add($ic); [void]$g.Children.Add($chk); [void]$g.Children.Add($sp)
+    $card = New-Card -Child $g -Padding (12, 10, 10, 10) -Background 'Panel'
+    $from = if ($App.Id -like 'gh:*') { 'Ставится из релиза GitHub: ' + $App.Repo } elseif ($App.Repo) { 'winget: ' + $App.Id + "`nСкачивается с GitHub: " + $App.Repo } else { 'winget: ' + $App.Id }
+    if ($App.Portable) { $from += "`nРаботает без установки, ярлык появится в меню «Пуск»" }
+    $card.ToolTip = $App.Name + "`n" + $App.Desc + "`n`n" + $from
     $card.Cursor = 'Hand'
     $card.Tag = $chk
     $card.Add_MouseLeftButtonUp({ if ($this.Tag.IsEnabled) { $this.Tag.IsChecked = -not $this.Tag.IsChecked } })
-    $script:PgUi.Checks[$App.Id] = @{ Check = $chk; State = $state; App = $App; Card = $card }
+    $hay = ($App.Name + ' ' + $App.Id + ' ' + $App.Desc + ' ' + $Category).ToLowerInvariant().Replace('ё', 'е')
+    $script:PgUi.Checks[$App.Id] = @{ Check = $chk; State = $state; App = $App; Card = $card; Cat = $Category; Hay = $hay }
     Register-ProgramIcon -Icon $ic -Id $App.Id -Name $App.Name
     return $card
+}
+
+function Update-ProgramTile {
+    # Отмеченная карточка подсвечена.
+    param([string]$Id)
+    $c = $script:PgUi.Checks[$Id]
+    if (-not $c -or $c.Search) { return }
+    $on = [bool]$c.Check.IsChecked
+    $c.Card.BorderBrush = Get-Brush $(if ($on) { 'Accent' } else { 'Line' })
+    $c.Card.Background = Get-Brush $(if ($on) { 'AccentDim' } else { 'Panel' })
 }
 
 function Set-ProgramTab {
@@ -480,24 +579,30 @@ function Update-ProgramInstalled {
     $ui.InstAt = Get-Date
     $ui.InstPane.Body.Children.Clear()
     [void]$ui.InstPane.Body.Children.Add((New-Placeholder 'Спрашиваю winget…'))
-    Start-BgTask -Name 'Список программ' -Script { $r = Get-WingetInstalled; if ($null -eq $r) { return @{ Missing = $true } }; return @{ List = @($r) } } -OnDone {
+    $gh = @()
+    foreach ($cn in $ui.Catalog.Categories.Keys) { foreach ($a in $ui.Catalog.Categories[$cn]) { if ($a.Id -like 'gh:*') { $gh += $a } } }
+    Start-BgTask -Name 'Список программ' -Vars @{ GhApps = $gh } -Script {
+        $g = @{}
+        try { $g = Get-GitHubInstalled -Apps $GhApps } catch {}
+        $r = Get-WingetInstalled
+        if ($null -eq $r) { return @{ Missing = $true; Gh = $g } }
+        return @{ List = @($r); Gh = $g }
+    } -OnDone {
         param($r)
         $ui = $script:PgUi
         $ui.InstPane.Body.Children.Clear()
         Clear-ProgramIconTargets -Kind 'inst'
-        if (-not $r -or $r.Missing) { $ui.Missing.Visibility = 'Visible'; $ui.InstLoaded = $false; return }
+        if (-not $r -or $r.Missing) {
+            $ui.Missing.Visibility = 'Visible'; $ui.InstLoaded = $false
+            if ($r) { $ui.Installed = $r.Gh; Update-ProgramStates }
+            return
+        }
         # winget нашёлся (например, его поставили через Store) - баннер «не найден» больше не нужен.
         $ui.Missing.Visibility = 'Collapsed'
         $ui.Installed = @{}
         foreach ($p in $r.List) { $ui.Installed[$p.Id] = $p.Version }
-        foreach ($k in $ui.Checks.Keys) {
-            $c = $ui.Checks[$k]
-            if ($ui.Installed.ContainsKey($k)) { $c.State.Text = 'Установлено'; $c.Check.IsChecked = $false; $c.Check.IsEnabled = $false; $c.Check.Visibility = 'Collapsed' }
-            elseif ($c.State.Text -eq 'Установлено') {
-                # Программу удалили (здесь, на «Удалении программ» или в Windows) - карточку снова можно отметить.
-                $c.State.Text = ''; $c.Check.IsEnabled = $true; $c.Check.Visibility = 'Visible'
-            }
-        }
+        foreach ($k in $r.Gh.Keys) { $ui.Installed[$k] = $r.Gh[$k] }
+        Update-ProgramStates
         $names = @{}
         foreach ($cn in $ui.Catalog.Categories.Keys) { foreach ($a in $ui.Catalog.Categories[$cn]) { $names[$a.Id] = $a.Name } }
         foreach ($p in @($r.List | Sort-Object { if ($names[$_.Id]) { $names[$_.Id] } else { $_.Id } })) {
@@ -516,6 +621,20 @@ function Update-ProgramInstalled {
         $ui.InstPane.Header.Text = 'Установленные программы (известные winget) · ' + $r.List.Count
         if (-not $ui.UpdLoaded) { Update-ProgramUpdates }
     } | Out-Null
+}
+
+function Update-ProgramStates {
+    # Отметки «Установлено» на карточках каталога.
+    $ui = $script:PgUi
+    foreach ($k in @($ui.Checks.Keys)) {
+        $c = $ui.Checks[$k]
+        if ($ui.Installed.ContainsKey($k)) { $c.State.Text = 'Установлено'; $c.Check.IsChecked = $false; $c.Check.IsEnabled = $false; $c.Check.Visibility = 'Collapsed' }
+        elseif ($c.State.Text -eq 'Установлено') {
+            # Программу удалили (здесь, на «Удалении программ» или в Windows) - карточку снова можно отметить.
+            $c.State.Text = ''; $c.Check.IsEnabled = $true; $c.Check.Visibility = 'Visible'
+        }
+    }
+    Update-ProgramFilter
 }
 
 function Update-ProgramUpdates {
@@ -557,44 +676,93 @@ function Clear-ProgramIconTargets {
     foreach ($t in @($ui.IconTargets)) { if ([string]$t.Icon.Tag -eq $Kind) { $ui.IconTargets.Remove($t) } }
 }
 
+function Test-ProgramMatch {
+    # Подходит ли программа под поиск (все слова) и источник (all | github | winget).
+    param($Entry, [string]$Query = '', [string]$Source = 'all')
+    if ($Source -eq 'github' -and -not $Entry.App.Repo) { return $false }
+    if ($Source -eq 'winget' -and $Entry.App.Repo) { return $false }
+    foreach ($w in @($Query.ToLowerInvariant().Replace('ё', 'е') -split '\s+' | Where-Object { $_ })) { if (-not $Entry.Hay.Contains($w)) { return $false } }
+    return $true
+}
+
 function Update-ProgramFilter {
     $ui = $script:PgUi
-    $q = ([string]$ui.Search.Text).Trim().ToLowerInvariant()
+    if (-not $ui -or -not $ui.SearchBtn) { return }
+    $q = ([string]$ui.Search.Text).Trim()
+    # Поменяли запрос - старые находки из интернета убираем.
+    if ($ui.SearchQ -and $q -ne $ui.SearchQ) { Clear-ProgramSearch }
+    $num = @{ '' = 0 }; $shown = @{}; $total = 0
     foreach ($c in $ui.Checks.Values) {
         if ($c.Search) { continue }
-        $ok = (-not $q) -or (($c.App.Name + ' ' + $c.App.Id + ' ' + $c.App.Desc).ToLowerInvariant().Contains($q))
+        $fit = (Test-ProgramMatch -Entry $c -Query $q -Source $ui.Source) -and -not ($ui.HideInst -and $ui.Installed.ContainsKey($c.App.Id))
+        if ($fit) { $num['']++; $num[$c.Cat] = 1 + [int]$num[$c.Cat] }
+        # Поиск идёт по всему каталогу, а не только по открытой категории.
+        $ok = $fit -and ($q -or -not $ui.Cat -or $c.Cat -eq $ui.Cat)
+        if ($ok) { $shown[$c.Cat] = $true; $total++ }
         $c.Card.Visibility = if ($ok) { 'Visible' } else { 'Collapsed' }
     }
-    foreach ($p in $ui.CatPanels) {
-        $any = $false
-        foreach ($ch in $p.Grid.Children) { if ($ch.Visibility -eq 'Visible') { $any = $true; break } }
-        $p.Panel.Visibility = if ($any) { 'Visible' } else { 'Collapsed' }
+    foreach ($p in $ui.CatPanels) { $p.Panel.Visibility = if ($shown[$p.Name]) { 'Visible' } else { 'Collapsed' } }
+    foreach ($k in $ui.CatBtns.Keys) {
+        $b = $ui.CatBtns[$k]
+        $on = (-not $q) -and ($k -eq $ui.Cat)
+        $b.Count.Text = [string][int]$num[$k]
+        $b.Button.Background = if ($on) { Get-Brush 'AccentDim' } else { [System.Windows.Media.Brushes]::Transparent }
+        $b.Button.Foreground = Get-Brush $(if ($on) { 'Accent' } else { 'Text' })
+        $b.Button.FontWeight = if ($on) { 'SemiBold' } else { 'Normal' }
+        # Пустые категории (фильтр, поиск) не мешают; открытая и «Все программы» видны всегда.
+        $b.Button.Visibility = if ($num[$k] -or $on -or -not $k) { 'Visible' } else { 'Collapsed' }
     }
-    Set-ButtonText -Button $ui.SearchBtn -Text $(if ($q) { 'Искать «' + $ui.Search.Text.Trim() + '» в каталоге winget (Enter)' } else { 'Искать в каталоге winget' })
+    foreach ($k in $ui.SrcBtns.Keys) { Set-ChipActive -Button $ui.SrcBtns[$k] -Active ($k -eq $ui.Source) }
+    Set-ChipActive -Button $ui.HideBtn -Active $ui.HideInst
+    $ui.NoneText.Text = if ($q) { 'В каталоге такого нет - поищите в интернете.' } else { 'Здесь ничего нет: измените фильтр или категорию.' }
+    $ui.NoneText.Visibility = if ($total) { 'Collapsed' } else { 'Visible' }
+    $where = switch ($ui.Source) { 'github' { 'на GitHub' } 'winget' { 'в winget' } default { 'в winget и на GitHub' } }
+    Set-ButtonText -Button $ui.SearchBtn -Text ('Искать «' + $q + '» ' + $where + ' (Enter)')
+    $ui.SearchBtn.Visibility = if ($q.Length -ge 2 -and -not $ui.SearchQ) { 'Visible' } else { 'Collapsed' }
+}
+
+function Clear-ProgramSearch {
+    # Убирает найденное в интернете. Отмеченные там программы остаются выбранными.
+    $ui = $script:PgUi
+    $ui.SearchQ = ''
+    $ui.SearchPane.Root.Visibility = 'Collapsed'
+    $ui.GhPane.Root.Visibility = 'Collapsed'
+    foreach ($k in @($ui.Checks.Keys)) { if ($ui.Checks[$k].Search -and -not $ui.Checks[$k].Check.IsChecked) { $ui.Checks.Remove($k) } }
+}
+
+function Start-ProgramSearch {
+    # Поиск в интернете: в winget, на GitHub или сразу в обоих - смотря какой источник выбран.
+    $ui = $script:PgUi
+    $q = ([string]$ui.Search.Text).Trim()
+    if ($q.Length -lt 2 -or $q -eq $ui.SearchQ) { return }
+    Clear-ProgramSearch
+    $ui.SearchQ = $q
+    if ($ui.Source -ne 'github') { Start-WingetSearch -Query $q }
+    if ($ui.Source -ne 'winget') { Start-GitHubSearch -Query $q }
+    Update-ProgramFilter
 }
 
 function Start-WingetSearch {
+    param([string]$Query)
     $ui = $script:PgUi
-    $q = ([string]$ui.Search.Text).Trim()
-    if ($q.Length -lt 2) { return }
-    $ui.SearchQ = $q
     $ui.SearchPane.Root.Visibility = 'Visible'
     $ui.SearchPane.Body.Children.Clear()
-    [void]$ui.SearchPane.Body.Children.Add((New-Placeholder ('Ищу «' + $q + '»…')))
-    Start-BgTask -Name 'Поиск в winget' -Vars @{ Q = $q } -Script { $r = Search-Winget -Query $Q; if ($null -eq $r) { return @{ Missing = $true } }; return @{ List = @($r) } } -Context $q -OnDone {
+    [void]$ui.SearchPane.Body.Children.Add((New-Placeholder ('Ищу «' + $Query + '»…')))
+    Start-BgTask -Name 'Поиск в winget' -Vars @{ Q = $Query } -Script { $r = Search-Winget -Query $Q; if ($null -eq $r) { return @{ Missing = $true } }; return @{ List = @($r) } } -Context $Query -OnDone {
         param($r, $err, $job)
         $ui = $script:PgUi
         if ([string]$job.Context -ne $ui.SearchQ) { return }   # уже ищут другое
         $ui.SearchPane.Body.Children.Clear()
         Clear-ProgramIconTargets -Kind 'search'
-        if (-not $r -or $r.Missing) { $ui.Missing.Visibility = 'Visible'; return }
+        if (-not $r -or $r.Missing) { [void]$ui.SearchPane.Body.Children.Add((New-Placeholder 'winget не ответил.')); if ($r) { $ui.Missing.Visibility = 'Visible' }; return }
         if ($r.List.Count -eq 0) { [void]$ui.SearchPane.Body.Children.Add((New-Placeholder 'Ничего не нашлось.')); return }
         $known = @()
         foreach ($a in $r.List) {
-            if ($ui.Checks.ContainsKey($a.Id) -and -not $ui.Checks[$a.Id].Search) { $known += $a.Name; continue }
-            $chk = New-CheckBox -Tag $a.Id -OnChange { Update-ProgramSelection }
+            $old = $ui.Checks[$a.Id]
+            if ($old -and -not $old.Search) { $known += $old.App.Name; continue }
+            $chk = New-CheckBox -Checked ([bool]($old -and $old.Check.IsChecked)) -Tag $a.Id -OnChange { Update-ProgramSelection }
             $inst = if ($ui.Installed.ContainsKey($a.Id)) { New-Badge 'Установлено' 'ok' } else { $null }
-            if ($inst) { $chk.IsEnabled = $false }
+            if ($inst) { $chk.IsEnabled = $false; $chk.IsChecked = $false }
             $ic = New-AppIcon -Name $a.Name -Size 30
             $ic.Tag = 'search'
             Register-ProgramIcon -Icon $ic -Id $a.Id -Name $a.Name
@@ -602,15 +770,104 @@ function Start-WingetSearch {
             $tb.Margin = New-Thickness 12, 0, 0, 0
             $row = New-Row -Left $chk -Main (New-Stack -Orientation Horizontal -Children @($ic, $tb)) -Right @($inst) -Padding (16, 8, 16, 8)
             [void]$ui.SearchPane.Body.Children.Add($row)
-            $ui.Checks[$a.Id] = @{ Check = $chk; State = (New-Text ''); App = @{ Name = $a.Name; Id = $a.Id; Desc = '' }; Card = $row; Search = $true }
+            $ui.Checks[$a.Id] = @{ Check = $chk; State = (New-Text ''); App = @{ Name = $a.Name; Id = $a.Id; Desc = ''; Repo = '' }; Card = $row; Search = $true }
         }
         if ($known.Count) { [void]$ui.SearchPane.Body.Children.Add((New-Text -Text ('Уже есть в каталоге на этой странице: ' + ($known -join ', ')) -Size 12 -Color 'Muted' -Wrap -Margin (16, 6, 16, 10))) }
+        Update-ProgramSelection
     } | Out-Null
+}
+
+function Start-GitHubSearch {
+    param([string]$Query)
+    $ui = $script:PgUi
+    $ui.GhPane.Root.Visibility = 'Visible'
+    $ui.GhPane.Body.Children.Clear()
+    [void]$ui.GhPane.Body.Children.Add((New-Placeholder ('Ищу «' + $Query + '»…')))
+    Start-BgTask -Name 'Поиск на GitHub' -Vars @{ Q = $Query } -Script { try { return @{ List = @(Search-GitHub -Query $Q) } } catch { return @{ Why = $_.Exception.Message } } } -Context $Query -OnDone {
+        param($r, $err, $job)
+        $ui = $script:PgUi
+        if ([string]$job.Context -ne $ui.SearchQ) { return }
+        $ui.GhPane.Body.Children.Clear()
+        if (-not $r -or $r.Why) { [void]$ui.GhPane.Body.Children.Add((New-Placeholder ('Не получилось: ' + $(if ($r) { $r.Why } else { 'ошибка поиска' })))); return }
+        if ($r.List.Count -eq 0) { [void]$ui.GhPane.Body.Children.Add((New-Placeholder 'Ничего не нашлось.')); return }
+        [void]$ui.GhPane.Body.Children.Add((New-Text -Text 'Здесь проекты всех авторов GitHub, PotatoPC их не проверял. Ставьте только то, чему доверяете.' -Size 12 -Color 'Warn' -Wrap -Margin (16, 10, 16, 8)))
+        foreach ($p in $r.List) {
+            $tb = New-TitleBlock -Title $p.Name -Sub ($p.Repo + '  ·  ★ ' + $p.Stars.ToString('N0') + $(if ($p.Desc) { '  ·  ' + $p.Desc } else { '' }))
+            $tb.ToolTip = $p.Desc
+            $open = New-Button -Text 'Страница' -Kind Small -Tag $p.Repo -OnClick { Open-Path ('https://github.com/' + [string]$this.Tag) }
+            $go = New-Button -Text 'Установить' -Kind Small -Tag $p -OnClick { Start-GitHubInstall -Repo $this.Tag.Repo -Name $this.Tag.Name -Button $this }
+            [void]$ui.GhPane.Body.Children.Add((New-Row -Left $null -Main $tb -Right @($open, $go) -Padding (16, 8, 12, 8)))
+        }
+    } | Out-Null
+}
+
+function Start-GitHubInstall {
+    # Программа из поиска GitHub: сначала смотрим последний релиз и показываем, что будет скачано.
+    param([string]$Repo, [string]$Name, $Button)
+    if ($script:PgUi.Running) { Show-Info 'Сейчас уже идёт установка - дождитесь её конца.'; return }
+    $Button.IsEnabled = $false
+    Start-BgTask -Name ('Релиз ' + $Name) -Vars @{ Repo = $Repo } -Script { try { return @{ Rel = (Get-GitHubRelease -Repo $Repo) } } catch { return @{ Why = $_.Exception.Message } } } -Context @{ Repo = $Repo; Name = $Name; Button = $Button } -OnDone {
+        param($r, $err, $job)
+        $c = $job.Context
+        $c.Button.IsEnabled = $true
+        $why = if (-not $r) { 'ошибка запроса' } elseif ($r.Why -eq 'на GitHub не нашлось') { 'у проекта нет готовых релизов' } elseif ($r.Why) { $r.Why } elseif (-not $r.Rel.Asset) { 'в последнем релизе нет установщика .exe или .msi для этого ПК' } else { '' }
+        if ($why) {
+            if (Show-Confirm -Message ($c.Name + ': ' + $why + '.' + "`n`nОткрыть страницу проекта на GitHub?") -Title 'GitHub') { Open-Path ('https://github.com/' + $c.Repo + '/releases') }
+            return
+        }
+        $a = $r.Rel.Asset
+        $sum = if ($a.Sha256) { 'Файл будет сверен с контрольной суммой GitHub.' } else { 'GitHub не указал контрольную сумму - проверить файл после загрузки нельзя.' }
+        $msg = 'Установить ' + $c.Name + ' ' + $r.Rel.Tag + '?' + "`n`nПроект: github.com/" + $c.Repo + "`nФайл: " + $a.Name + ' (' + (Format-Size $a.Size) + ')' + "`nВыпущен: " + $r.Rel.Date + "`n`n" + $sum + "`nPotatoPC эту программу не проверял, а запустится она с правами администратора."
+        if (-not (Show-Confirm -Message $msg -Title 'Установка с GitHub' -Warning)) { return }
+        $ui = $script:PgUi
+        if ($ui.Running) { return }
+        $ui.Running = $true
+        Update-ProgramSelection
+        Start-BgTask -Name ('Установка ' + $c.Name) -Vars @{ Repo = $c.Repo; Nm = $c.Name; Rel = $r.Rel } -Script { Install-GitHubApp -Repo $Repo -Name $Nm -Release $Rel -AllowNoHash } -Context $c.Name -OnDone {
+            param($r, $err, $job)
+            $script:PgUi.Running = $false
+            Update-ProgramSelection
+            Update-ProgramInstalled
+            if ($script:UnUi) { $script:UnUi.Loaded = $false }
+            $n = [string]$job.Context
+            if ($r -and $r.Saved) { Show-Info ($n + ' работает без установки. Файл лежит в «Загрузках»:' + "`n" + $r.Saved) }
+            elseif ($r -and $r.Ok) { Show-Info ($n + ' установлен.') }
+            elseif (-not $r -or $r.Why -ne 'отменено') { Show-Info -Message ($n + ' не установился' + $(if ($r) { ': ' + $r.Why } else { '' }) + ".`n`nПодробности в журнале.") -Icon 'Warning' }
+        } | Out-Null
+    } | Out-Null
+}
+
+function Clear-ProgramSelection {
+    $ui = $script:PgUi
+    $ui.Bulk = $true
+    foreach ($c in @($ui.Checks.Values)) { if ($c.Check.IsChecked) { $c.Check.IsChecked = $false } }
+    $ui.Bulk = $false
+    Update-ProgramSelection
+}
+
+function Update-ProgramChips {
+    # Выбранное внизу окна: сколько названий помещается, остальные числом.
+    $ui = $script:PgUi
+    $max = [int][Math]::Max(1, [Math]::Min(6, [Math]::Floor(($script:Window.ActualWidth - 600) / 155)))
+    $ui.Chips.Children.Clear()
+    if ($ui.Tab -ne 'install') { return }
+    $sel = @($ui.Checks.Values | Where-Object { $_.Check.IsChecked } | Sort-Object { $_.App.Name })
+    foreach ($c in @($sel | Select-Object -First $max)) {
+        $b = New-Button -Text ($c.App.Name + '  ×') -Kind Small -Tag $c.App.Id -ToolTip 'Убрать' -OnClick { $e = $script:PgUi.Checks[[string]$this.Tag]; if ($e) { $e.Check.IsChecked = $false } }
+        $b.Margin = New-Thickness 0, 0, 6, 0
+        [void]$ui.Chips.Children.Add($b)
+    }
+    if ($sel.Count -gt $max) {
+        $t = New-Text -Text ('ещё ' + ($sel.Count - $max)) -Size 13 -Color 'Muted' -Margin (4, 0, 0, 0)
+        $t.ToolTip = (@($sel | Select-Object -Skip $max | ForEach-Object { $_.App.Name }) -join "`n")
+        [void]$ui.Chips.Children.Add($t)
+    }
 }
 
 function Update-ProgramSelection {
     $ui = $script:PgUi
-    if (-not $ui -or -not $ui.Bar) { return }
+    if (-not $ui -or -not $ui.Bar -or $ui.Bulk) { return }
+    Update-ProgramChips
     $t = $ui.Bar.Text
     $t.Inlines.Clear()
     if ($ui.Tab -eq 'updates') {
@@ -619,13 +876,15 @@ function Update-ProgramSelection {
         $t.Inlines.Add((New-Object System.Windows.Documents.Run ' выбрано для обновления'))
         Set-ButtonText -Button $ui.ActBtn -Text 'Обновить'
         $ui.ActBtn.IsEnabled = ($n -gt 0) -and -not $ui.Running
+        $ui.ClearBtn.Visibility = 'Collapsed'
     } else {
         $n = @($ui.Checks.Values | Where-Object { $_.Check.IsChecked }).Count
         $t.Inlines.Add((New-Object System.Windows.Documents.Bold (New-Object System.Windows.Documents.Run ([string]$n))))
-        $r = New-Object System.Windows.Documents.Run ' выбрано · тихая установка через winget'
+        $r = New-Object System.Windows.Documents.Run ' выбрано'
         $r.Foreground = Get-Brush 'Muted'
         $t.Inlines.Add($r)
         Set-ButtonText -Button $ui.ActBtn -Text 'Установить'
+        $ui.ClearBtn.Visibility = if ($n -gt 0) { 'Visible' } else { 'Collapsed' }
         $ui.ActBtn.IsEnabled = ($n -gt 0) -and -not $ui.Running
     }
 }
@@ -634,23 +893,25 @@ function Start-ProgramAction {
     $ui = $script:PgUi
     if ($ui.Tab -eq 'updates') {
         $ids = @($ui.UpdChecks.Keys | Where-Object { $ui.UpdChecks[$_].IsChecked })
-        $mode = 'upgrade'
+        $mode = 'upgrade'; $names = $ids; $apps = @()
     } else {
         $ids = @($ui.Checks.Keys | Where-Object { $ui.Checks[$_].Check.IsChecked })
         $mode = 'install'
+        $apps = @($ids | ForEach-Object { $a = $ui.Checks[$_].App; @{ Id = $a.Id; Name = $a.Name; Portable = [bool]$a.Portable } } | Sort-Object { $_.Name })
+        $names = @($apps | ForEach-Object { $_.Name })
     }
     if ($ids.Count -eq 0 -or $ui.Running) { return }
     $verb = if ($mode -eq 'install') { 'Установить' } else { 'Обновить' }
-    if (-not (Show-Confirm -Message ($verb + ' (' + $ids.Count + "):`n  • " + ($ids -join "`n  • ")) -Title 'Программы')) { return }
+    if (-not (Show-Confirm -Message ($verb + ' (' + $ids.Count + "):`n  • " + ($names -join "`n  • ")) -Title 'Программы')) { return }
     # Пока идёт установка, вторую не запускаем: winget не ставит две программы сразу
     # (галочки меняются во время установки - кнопка иначе снова становилась активной).
     $ui.Running = $true
     $ui.ActBtn.IsEnabled = $false
-    Start-BgTask -Name ($verb + ' программы') -Vars @{ Ids = $ids; Mode = $mode } -Script { Install-WingetPackages -Ids $Ids -Mode $Mode } -OnDone {
+    Start-BgTask -Name ($verb + ' программы') -Vars @{ Ids = $ids; Mode = $mode; Apps = $apps } -Script { if ($Mode -eq 'install') { Install-CatalogApps -Apps $Apps } else { Install-WingetPackages -Ids $Ids -Mode $Mode } } -OnDone {
         param($r)
         $ui = $script:PgUi
         $ui.Running = $false
-        foreach ($c in $ui.Checks.Values) { $c.Check.IsChecked = $false }
+        Clear-ProgramSelection
         if ($r -and $r.Fail.Count) { Show-Info -Message ("Не получилось:`n" + ($r.Fail -join "`n") + "`n`nПодробности в журнале.") -Icon 'Warning' }
         $ui.UpdLoaded = $false
         Update-ProgramInstalled

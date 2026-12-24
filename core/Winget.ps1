@@ -191,14 +191,15 @@ function Get-WingetErrorHint {
 }
 
 function Get-AppCatalog {
-    # apps.json: { Categories: { "Имя": [ {Name, Id, Description, Site} ] } }
+    # apps.json: { Categories: { "Имя": [ {Name, Id, Description, Site, Repo, Portable} ] } }
+    # Repo - релизы лежат на GitHub (метка на карточке); Id «gh:владелец/проект» - ставим сами из релиза (core\GitHub.ps1).
     # Старый формат (ManualCategories) тоже понимаем. Наборы (Kits) убраны - вместо них «Мастерская Potato».
     $cat = @{ Categories = [ordered]@{} }
     try {
         $j = Get-Content -LiteralPath $AppsJsonPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         $cats = if ($j.Categories) { $j.Categories } else { $j.ManualCategories }
         foreach ($p in $cats.PSObject.Properties) {
-            $cat.Categories[$p.Name] = @($p.Value | ForEach-Object { @{ Name = [string]$_.Name; Id = [string]$_.Id; Desc = [string]$_.Description; Site = [string]$_.Site } })
+            $cat.Categories[$p.Name] = @($p.Value | ForEach-Object { @{ Name = [string]$_.Name; Id = [string]$_.Id; Desc = [string]$_.Description; Site = [string]$_.Site; Repo = [string]$_.Repo; Portable = [bool]$_.Portable } })
         }
     } catch {}
     return $cat
@@ -226,20 +227,30 @@ function Get-CatalogIcons {
     }
     if ($todo.Count) {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
-        foreach ($t in $todo) {
+        # По 8 сразу: каталог большой, по одному значки качались бы минуту.
+        for ($n = 0; $n -lt $todo.Count; $n += 8) {
             if ($Job -and $Job.Cancel) { break }
-            $u = 'https://www.google.com/s2/favicons?sz=64&domain_url=' + [uri]::EscapeDataString('https://' + $t.Site)
-            try {
-                $wc = New-Object System.Net.WebClient
-                $b = $wc.DownloadData($u); $wc.Dispose()
-                # Должна быть картинка (PNG 89 50, JPEG FF D8, GIF 47 49, ICO 00 00), а не страница с ошибкой.
-                if ($b.Length -gt 100 -and (($b[0] -eq 0x89 -and $b[1] -eq 0x50) -or ($b[0] -eq 0xFF -and $b[1] -eq 0xD8) -or ($b[0] -eq 0x47 -and $b[1] -eq 0x49) -or ($b[0] -eq 0 -and $b[1] -eq 0))) {
-                    [System.IO.File]::WriteAllBytes($t.File, $b); $out[$t.Id] = $b
-                } else { [System.IO.File]::WriteAllText($t.None, '') }
-            } catch {
-                # 404 - у сайта значка нет, не спрашиваем неделю. Нет интернета и т.п. - попробуем в следующий раз.
-                $code = 0; try { $code = [int]$_.Exception.InnerException.Response.StatusCode } catch {}
-                if ($code -eq 404) { try { [System.IO.File]::WriteAllText($t.None, '') } catch {} }
+            $part = @($todo[$n..([Math]::Min($n + 7, $todo.Count - 1))])
+            foreach ($t in $part) {
+                $t.Wc = New-Object System.Net.WebClient
+                $t.Task = $t.Wc.DownloadDataTaskAsync('https://www.google.com/s2/favicons?sz=64&domain_url=' + [uri]::EscapeDataString('https://' + $t.Site))
+            }
+            try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($part | ForEach-Object { $_.Task }), 15000) } catch {}
+            foreach ($t in $part) {
+                try {
+                    if (-not $t.Task.IsCompleted) { $t.Wc.CancelAsync(); continue }
+                    if ($t.Task.IsFaulted -or $t.Task.IsCanceled) {
+                        # 404 - у сайта значка нет, не спрашиваем неделю. Нет интернета и т.п. - попробуем в следующий раз.
+                        $code = 0; try { $code = [int]$t.Task.Exception.GetBaseException().Response.StatusCode } catch {}
+                        if ($code -eq 404) { [System.IO.File]::WriteAllText($t.None, '') }
+                        continue
+                    }
+                    $b = $t.Task.Result
+                    # Должна быть картинка (PNG 89 50, JPEG FF D8, GIF 47 49, ICO 00 00), а не страница с ошибкой.
+                    if ($b.Length -gt 100 -and (($b[0] -eq 0x89 -and $b[1] -eq 0x50) -or ($b[0] -eq 0xFF -and $b[1] -eq 0xD8) -or ($b[0] -eq 0x47 -and $b[1] -eq 0x49) -or ($b[0] -eq 0 -and $b[1] -eq 0))) {
+                        [System.IO.File]::WriteAllBytes($t.File, $b); $out[$t.Id] = $b
+                    } else { [System.IO.File]::WriteAllText($t.None, '') }
+                } catch {} finally { $t.Wc.Dispose() }
             }
         }
         Write-Log ('Значки каталога: скачано ' + @($todo | Where-Object { $out.ContainsKey($_.Id) }).Count + ' из ' + $todo.Count)

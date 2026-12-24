@@ -1,424 +1,206 @@
 {
   "Categories": {
     "Браузеры": [
-      {
-        "Name": "Opera",
-        "Id": "Opera.Opera",
-        "Site": "opera.com",
-        "Description": "Быстрый браузер со встроенным VPN и блокировщиком рекламы."
-      },
-      {
-        "Name": "OperaGX",
-        "Id": "Opera.OperaGX",
-        "Site": "opera.com/gx",
-        "Description": "Браузер для геймеров с контролем ресурсов."
-      },
-      {
-        "Name": "Google Chrome",
-        "Id": "Google.Chrome",
-        "Site": "google.com/chrome",
-        "Description": "Популярный веб-браузер от Google."
-      },
-      {
-        "Name": "LibreWolf",
-        "Id": "LibreWolf.LibreWolf",
-        "Site": "librewolf.net",
-        "Description": "Форк Firefox, ориентированный на приватность, защиту от телеметрии и блокировку слежки."
-      },
-      {
-        "Name": "Mozilla Firefox",
-        "Id": "Mozilla.Firefox",
-        "Site": "firefox.com",
-        "Description": "Открытый веб-браузер, ориентированный на конфиденциальность."
-      },
-      {
-        "Name": "Brave",
-        "Id": "Brave.Brave",
-        "Site": "brave.com",
-        "Description": "Быстрый браузер с блокировкой рекламы."
-      }
+      {"Name": "Google Chrome", "Id": "Google.Chrome", "Site": "google.com/chrome", "Description": "Самый популярный браузер"},
+      {"Name": "Mozilla Firefox", "Id": "Mozilla.Firefox", "Site": "firefox.com", "Description": "Открытый браузер, бережёт приватность"},
+      {"Name": "Яндекс Браузер", "Id": "Yandex.Browser", "Site": "browser.yandex.ru", "Description": "С переводом видео и Алисой"},
+      {"Name": "Opera", "Id": "Opera.Opera", "Site": "opera.com", "Description": "Встроенный VPN и блокировка рекламы"},
+      {"Name": "Opera GX", "Id": "Opera.OperaGX", "Site": "opera.com/gx", "Description": "Для игроков: ограничивает память и процессор"},
+      {"Name": "Brave", "Id": "Brave.Brave", "Site": "brave.com", "Description": "Сам блокирует рекламу и слежку", "Repo": "brave/brave-browser"},
+      {"Name": "Vivaldi", "Id": "Vivaldi.Vivaldi", "Site": "vivaldi.com", "Description": "Гибкая настройка под себя"},
+      {"Name": "Zen Browser", "Id": "Zen-Team.Zen-Browser", "Site": "zen-browser.app", "Description": "Красивый браузер на базе Firefox", "Repo": "zen-browser/desktop"},
+      {"Name": "LibreWolf", "Id": "LibreWolf.LibreWolf", "Site": "librewolf.net", "Description": "Firefox без телеметрии"},
+      {"Name": "Tor Browser", "Id": "TorProject.TorBrowser", "Site": "torproject.org", "Description": "Анонимный просмотр сайтов"}
     ],
-    "Мультимедиа": [
-      {
-        "Name": "VLC Media Player",
-        "Id": "VideoLAN.VLC",
-        "Site": "videolan.org",
-        "Description": "Универсальный медиаплеер."
-      },
-      {
-        "Name": "GIMP",
-        "Id": "GIMP.GIMP.3",
-        "Site": "gimp.org",
-        "Description": "Бесплатный редактор изображений, альтернатива Photoshop."
-      },
-      {
-        "Name": "IrfanView",
-        "Id": "IrfanSkiljan.IrfanView",
-        "Site": "irfanview.com",
-        "Description": "Бесплатный просмоторщик изображений"
-      },
-      {
-        "Name": "Audacity",
-        "Id": "Audacity.Audacity",
-        "Site": "audacityteam.org",
-        "Description": "Бесплатный аудиоредактор и звукозаписывающее приложение."
-      },
-      {
-        "Name": "Shotcut",
-        "Id": "Meltytech.Shotcut",
-        "Site": "shotcut.org",
-        "Description": "Бесплатный видеоредактор с открытым исходным кодом."
-      },
-      {
-        "Name": "Kdenlive",
-        "Id": "KDE.Kdenlive",
-        "Site": "kdenlive.org",
-        "Description": "Бесплатный и открытый видеоредактор."
-      },
-      {
-        "Name": "OBS Studio",
-        "Id": "OBSProject.OBSStudio",
-        "Site": "obsproject.com",
-        "Description": "Бесплатное ПО для записи видео и потокового вещания."
-      },
-      {
-        "Name": "Spotify",
-        "Id": "Spotify.Spotify",
-        "Site": "spotify.com",
-        "Description": "Музыка и подкасты."
-      },
-      {
-        "Name": "foobar2000",
-        "Id": "PeterPawlowski.foobar2000",
-        "Site": "foobar2000.org",
-        "Description": "Очень лёгкий аудиоплеер."
-      },
-      {
-        "Name": "HandBrake",
-        "Id": "HandBrake.HandBrake",
-        "Site": "handbrake.fr",
-        "Description": "Конвертер видео."
-      }
+    "Общение": [
+      {"Name": "Telegram", "Id": "Telegram.TelegramDesktop", "Site": "telegram.org", "Description": "Быстрый мессенджер", "Repo": "telegramdesktop/tdesktop"},
+      {"Name": "AyuGram", "Id": "RadolynLabs.AyuGramDesktop", "Site": "ayugram.one", "Description": "Telegram с дополнительными функциями", "Repo": "AyuGram/AyuGramDesktop", "Portable": true},
+      {"Name": "64Gram", "Id": "64Gram.64Gram", "Site": "github.com/TDesktop-x64/tdesktop", "Description": "Telegram с дополнительными настройками", "Repo": "TDesktop-x64/tdesktop"},
+      {"Name": "Discord", "Id": "Discord.Discord", "Site": "discord.com", "Description": "Голос и чаты для игр"},
+      {"Name": "Vesktop", "Id": "Vencord.Vesktop", "Site": "vesktop.dev", "Description": "Лёгкий Discord с плагинами", "Repo": "Vencord/Vesktop"},
+      {"Name": "TeamSpeak 3", "Id": "TeamSpeakSystems.TeamSpeakClient", "Site": "teamspeak.com", "Description": "Голосовая связь для игр"},
+      {"Name": "Viber", "Id": "Rakuten.Viber", "Site": "viber.com", "Description": "Мессенджер и звонки"},
+      {"Name": "VK Мессенджер", "Id": "VKontakte.VKMessenger", "Site": "vk.me", "Description": "Сообщения и звонки ВКонтакте"},
+      {"Name": "Signal", "Id": "OpenWhisperSystems.Signal", "Site": "signal.org", "Description": "Мессенджер с защитой переписки"},
+      {"Name": "Zoom", "Id": "Zoom.Zoom", "Site": "zoom.us", "Description": "Видеозвонки и встречи"},
+      {"Name": "Microsoft Teams", "Id": "Microsoft.Teams", "Site": "teams.microsoft.com", "Description": "Рабочие чаты и встречи"},
+      {"Name": "Thunderbird", "Id": "Mozilla.Thunderbird", "Site": "thunderbird.net", "Description": "Почта и календарь"}
     ],
-    "Офис и Документы": [
-      {
-        "Name": "Onlyoffice",
-        "Id": "ONLYOFFICE.DesktopEditors",
-        "Site": "onlyoffice.com",
-        "Description": "Пакет офисных программ."
-      },
-      {
-        "Name": "FreeOffice 2024",
-        "Id": "SoftMaker.FreeOffice.2024",
-        "Site": "freeoffice.com",
-        "Description": "Бесплатный офисный пакет от SoftMaker с поддержкой форматов Microsoft Office."
-      },
-      {
-        "Name": "LibreOffice",
-        "Id": "TheDocumentFoundation.LibreOffice",
-        "Site": "libreoffice.org",
-        "Description": "Бесплатный офисный пакет, совместимый с Microsoft Office."
-      },
-      {
-        "Name": "SumatraPDF",
-        "Id": "SumatraPDF.SumatraPDF",
-        "Site": "sumatrapdfreader.org",
-        "Description": "Легкий просмотрщик PDF и других форматов."
-      },
-      {
-        "Name": "Notepad++",
-        "Id": "Notepad++.Notepad++",
-        "Site": "notepad-plus-plus.org",
-        "Description": "Бесплатный текстовый редактор с открытым исходным кодом."
-      },
-      {
-        "Name": "Thunderbird",
-        "Id": "Mozilla.Thunderbird",
-        "Site": "thunderbird.net",
-        "Description": "Почта и календарь."
-      },
-      {
-        "Name": "calibre",
-        "Id": "calibre.calibre",
-        "Site": "calibre-ebook.com",
-        "Description": "Библиотека электронных книг."
-      }
+    "Игры и лаунчеры": [
+      {"Name": "Steam", "Id": "Valve.Steam", "Site": "store.steampowered.com", "Description": "Магазин и библиотека игр"},
+      {"Name": "Epic Games", "Id": "EpicGames.EpicGamesLauncher", "Site": "epicgames.com", "Description": "Магазин с бесплатными играми каждую неделю"},
+      {"Name": "GOG Galaxy", "Id": "GOG.Galaxy", "Site": "gog.com", "Description": "Игры без защиты DRM"},
+      {"Name": "Ubisoft Connect", "Id": "Ubisoft.Connect", "Site": "ubisoft.com", "Description": "Игры Ubisoft"},
+      {"Name": "EA App", "Id": "ElectronicArts.EADesktop", "Site": "ea.com", "Description": "Игры Electronic Arts"},
+      {"Name": "Roblox", "Id": "Roblox.Roblox", "Site": "roblox.com", "Description": "Игровая платформа"},
+      {"Name": "osu!", "Id": "ppy.osu", "Site": "osu.ppy.sh", "Description": "Ритм-игра", "Repo": "ppy/osu"},
+      {"Name": "Heroic Games Launcher", "Id": "HeroicGamesLauncher.HeroicGamesLauncher", "Site": "heroicgameslauncher.com", "Description": "Игры Epic, GOG и Amazon в одном окне", "Repo": "Heroic-Games-Launcher/HeroicGamesLauncher"},
+      {"Name": "Playnite", "Id": "Playnite.Playnite", "Site": "playnite.link", "Description": "Все игры из всех магазинов вместе", "Repo": "JosefNemec/Playnite"},
+      {"Name": "Moonlight", "Id": "MoonlightGameStreamingProject.Moonlight", "Site": "moonlight-stream.org", "Description": "Игры с мощного ПК на другом экране", "Repo": "moonlight-stream/moonlight-qt"},
+      {"Name": "Sunshine", "Id": "LizardByte.Sunshine", "Site": "app.lizardbyte.dev", "Description": "Раздаёт игры с этого ПК для Moonlight", "Repo": "LizardByte/Sunshine"},
+      {"Name": "DLSS Swapper", "Id": "beeradmoore.dlss-swapper", "Site": "github.com/beeradmoore/dlss-swapper", "Description": "Меняет версию DLSS, FSR и XeSS в играх", "Repo": "beeradmoore/dlss-swapper"}
     ],
-    "Файловые и Архиваторы": [
-      {
-        "Name": "7-Zip",
-        "Id": "7zip.7zip",
-        "Site": "7-zip.org",
-        "Description": "Бесплатный архиватор с высокой степенью сжатия."
-      },
-      {
-        "Name": "PeaZip",
-        "Id": "Giorgiotani.Peazip",
-        "Site": "peazip.github.io",
-        "Description": "Свободный и открытый архиватор с поддержкой более 200 форматов и упором на безопасность."
-      },
-      {
-        "Name": "Free Download Manager",
-        "Id": "SoftDeluxe.FreeDownloadManager",
-        "Site": "freedownloadmanager.org",
-        "Description": "Мощный современный менеджер загрузок и ускоритель с поддержкой HTTP, FTP и BitTorrent."
-      },
-      {
-        "Name": "File Converter",
-        "Id": "AdrienAllard.FileConverter",
-        "Site": "file-converter.io",
-        "Description": "Инструмент для конвертации файлов через контекстное меню."
-      },
-      {
-        "Name": "ShareX",
-        "Id": "ShareX.ShareX",
-        "Site": "getsharex.com",
-        "Description": "Инструмент для захвата экрана и обмена файлами."
-      },
-      {
-        "Name": "NanaZip",
-        "Id": "M2Team.NanaZip",
-        "Site": "",
-        "Description": "Современный архиватор."
-      },
-      {
-        "Name": "WinSCP",
-        "Id": "WinSCP.WinSCP",
-        "Site": "winscp.net",
-        "Description": "Файлы по SFTP и FTP."
-      },
-      {
-        "Name": "qBittorrent",
-        "Id": "qBittorrent.qBittorrent",
-        "Site": "qbittorrent.org",
-        "Description": "Торрент-клиент без рекламы."
-      },
-      {
-        "Name": "OneDrive",
-        "Id": "Microsoft.OneDrive",
-        "Site": "onedrive.live.com",
-        "Description": "Облако Microsoft: файлы синхронизируются между компьютерами и телефоном."
-      }
+    "Minecraft и моды": [
+      {"Name": "Prism Launcher", "Id": "PrismLauncher.PrismLauncher", "Site": "prismlauncher.org", "Description": "Minecraft: сборки, моды, разные версии", "Repo": "PrismLauncher/PrismLauncher"},
+      {"Name": "Minecraft Launcher", "Id": "Mojang.MinecraftLauncher", "Site": "minecraft.net", "Description": "Официальный лаунчер Minecraft"},
+      {"Name": "Modrinth App", "Id": "Modrinth.ModrinthApp", "Site": "modrinth.com", "Description": "Моды и сборки для Minecraft"},
+      {"Name": "CurseForge", "Id": "Overwolf.CurseForge", "Site": "curseforge.com", "Description": "Моды для Minecraft, WoW и других игр"},
+      {"Name": "ATLauncher", "Id": "ATLauncher.ATLauncher", "Site": "atlauncher.com", "Description": "Готовые сборки Minecraft"},
+      {"Name": "r2modman", "Id": "gh:ebkr/r2modmanPlus", "Site": "thunderstore.io", "Description": "Моды для Lethal Company, Valheim, Risk of Rain 2", "Repo": "ebkr/r2modmanPlus"}
     ],
-    "Системные Утилиты": [
-      {
-        "Name": "AnyDesk",
-        "Id": "AnyDesk.AnyDesk",
-        "Site": "anydesk.com",
-        "Description": "Программа для удаленного доступа и управления."
-      },
-      {
-        "Name": "BCUninstaller",
-        "Id": "Klocman.BulkCrapUninstaller",
-        "Site": "www.bcuninstaller.com",
-        "Description": "Бесплатный деинсталлятор программ с расширенными возможностями."
-      },
-      {
-        "Name": "QuickLook",
-        "Id": "QL-Win.QuickLook",
-        "Site": "",
-        "Description": "Быстрый предварительный просмотр файлов по нажатию пробела."
-      },
-      {
-        "Name": "EarTrumpet",
-        "Id": "File-New-Project.EarTrumpet",
-        "Site": "",
-        "Description": "Расширенный регулятор громкости для Windows."
-      },
-      {
-        "Name": "ExplorerPatcher",
-        "Id": "valinet.ExplorerPatcher",
-        "Site": "",
-        "Description": "Патч для Проводника Windows, возвращающий старый вид. (WIN-11)"
-      },
-      {
-        "Name": "NetTime",
-        "Id": "MarkGriffiths.NetTime",
-        "Site": "timesynctool.com",
-        "Description": "Утилита для синхронизации времени с NTP-серверами."
-      },
-      {
-        "Name": "NormCap",
-        "Id": "dynobo.NormCap",
-        "Site": "dynobo.github.io/normcap",
-        "Description": "Инструмент для захвата экрана с функцией OCR, позволяющий извлекать текст из любого места на рабочем столе."
-      },
-      {
-        "Name": "LockHunter",
-        "Id": "CrystalRich.LockHunter",
-        "Site": "lockhunter.com",
-        "Description": "Бесплатный инструмент для разблокировки файлов, занятых неизвестными процессами, с возможностью их удаления или переименования."
-      },
-      {
-        "Name": "Flameshot",
-        "Id": "Flameshot.Flameshot",
-        "Site": "flameshot.org",
-        "Description": "Мощный инструмент для создания скриншотов."
-      },
-      {
-        "Name": "Everything",
-        "Id": "voidtools.Everything",
-        "Site": "voidtools.com",
-        "Description": "Мгновенный поиск файлов."
-      },
-      {
-        "Name": "WizTree",
-        "Id": "AntibodySoftware.WizTree",
-        "Site": "diskanalyzer.com",
-        "Description": "Показывает, чем забит диск."
-      },
-      {
-        "Name": "KeePassXC",
-        "Id": "KeePassXCTeam.KeePassXC",
-        "Site": "keepassxc.org",
-        "Description": "Хранилище паролей."
-      }
+    "Эмуляторы": [
+      {"Name": "PCSX2", "Id": "PCSX2Team.PCSX2", "Site": "pcsx2.net", "Description": "Игры PlayStation 2", "Repo": "PCSX2/pcsx2"},
+      {"Name": "DuckStation", "Id": "Stenzek.DuckStation", "Site": "duckstation.org", "Description": "Игры PlayStation 1", "Repo": "stenzek/duckstation", "Portable": true},
+      {"Name": "PPSSPP", "Id": "PPSSPPTeam.PPSSPP", "Site": "ppsspp.org", "Description": "Игры PSP", "Repo": "hrydgard/ppsspp", "Portable": true},
+      {"Name": "Azahar", "Id": "AzaharEmu.Azahar", "Site": "azahar-emu.org", "Description": "Игры Nintendo 3DS", "Repo": "azahar-emu/azahar"},
+      {"Name": "mGBA", "Id": "JeffreyPfau.mGBA", "Site": "mgba.io", "Description": "Игры Game Boy Advance", "Repo": "mgba-emu/mgba"},
+      {"Name": "RetroArch", "Id": "Libretro.RetroArch", "Site": "retroarch.com", "Description": "Много старых приставок в одной программе"},
+      {"Name": "ScummVM", "Id": "ScummVM.ScummVM", "Site": "scummvm.org", "Description": "Старые квесты на новом ПК"}
     ],
-    "Связь и Сеть": [
-      {
-        "Name": "Telegram",
-        "Id": "Telegram.TelegramDesktop",
-        "Site": "telegram.org",
-        "Description": "Быстрый и безопасный мессенджер."
-      },
-      {
-        "Name": "Viber",
-        "Id": "Rakuten.Viber",
-        "Site": "viber.com",
-        "Description": "Мессенджер для бесплатных звонков и сообщений."
-      },
-      {
-        "Name": "Microsoft Teams",
-        "Id": "Microsoft.Teams",
-        "Site": "teams.microsoft.com",
-        "Description": "Платформа для совместной работы от Microsoft."
-      },
-      {
-        "Name": "Zoom",
-        "Id": "Zoom.Zoom",
-        "Site": "zoom.us",
-        "Description": "Приложение для видеоконференций и онлайн-встреч."
-      },
-      {
-        "Name": "Signal",
-        "Id": "OpenWhisperSystems.Signal",
-        "Site": "signal.org",
-        "Description": "Мессенджер, ориентированный на конфиденциальность."
-      }
+    "Для работы игр": [
+      {"Name": "Visual C++ 2015-2022 x64", "Id": "Microsoft.VCRedist.2015+.x64", "Site": "visualstudio.microsoft.com", "Description": "Без него не идут многие игры и программы"},
+      {"Name": "Visual C++ 2015-2022 x86", "Id": "Microsoft.VCRedist.2015+.x86", "Site": "visualstudio.microsoft.com", "Description": "То же для 32-битных игр"},
+      {"Name": "Visual C++ 2013 x64", "Id": "Microsoft.VCRedist.2013.x64", "Site": "visualstudio.microsoft.com", "Description": "Для игр 2013-2016 годов"},
+      {"Name": "Visual C++ 2013 x86", "Id": "Microsoft.VCRedist.2013.x86", "Site": "visualstudio.microsoft.com", "Description": "Для 32-битных игр 2013-2016 годов"},
+      {"Name": "Visual C++ 2010 x86", "Id": "Microsoft.VCRedist.2010.x86", "Site": "visualstudio.microsoft.com", "Description": "Для старых игр: ошибка msvcr100.dll"},
+      {"Name": "DirectX для старых игр", "Id": "Microsoft.DirectX", "Site": "microsoft.com", "Description": "Ошибки d3dx9, xinput1_3, xaudio2"},
+      {"Name": "OpenAL", "Id": "CreativeTechnology.OpenAL", "Site": "openal.org", "Description": "Звук в старых играх"},
+      {"Name": ".NET Desktop 8", "Id": "Microsoft.DotNet.DesktopRuntime.8", "Site": "dotnet.microsoft.com", "Description": "Нужен многим новым программам"},
+      {"Name": ".NET Desktop 10", "Id": "Microsoft.DotNet.DesktopRuntime.10", "Site": "dotnet.microsoft.com", "Description": "Нужен самым новым программам"},
+      {"Name": "Java 21", "Id": "EclipseAdoptium.Temurin.21.JRE", "Site": "adoptium.net", "Description": "Для Minecraft 1.20.5 и новее", "Repo": "adoptium/temurin21-binaries"},
+      {"Name": "Java 17", "Id": "EclipseAdoptium.Temurin.17.JRE", "Site": "adoptium.net", "Description": "Для Minecraft 1.18-1.20.4", "Repo": "adoptium/temurin17-binaries"},
+      {"Name": "Java 8", "Id": "EclipseAdoptium.Temurin.8.JRE", "Site": "adoptium.net", "Description": "Для старых версий Minecraft и программ", "Repo": "adoptium/temurin8-binaries"}
     ],
-    "Разработка": [
-      {
-        "Name": "VS Code",
-        "Id": "Microsoft.VisualStudioCode",
-        "Site": "code.visualstudio.com",
-        "Description": "Мощный редактор кода от Microsoft."
-      },
-      {
-        "Name": "Git",
-        "Id": "Git.Git",
-        "Site": "git-scm.com",
-        "Description": "Система контроля версий для отслеживания изменений."
-      },
-      {
-        "Name": "Python",
-        "Id": "Python.Python.3.13",
-        "Site": "python.org",
-        "Description": "Популярный язык программирования."
-      },
-      {
-        "Name": "Docker Desktop",
-        "Id": "Docker.DockerDesktop",
-        "Site": "docker.com",
-        "Description": "Платформа для разработки и запуска приложений в контейнерах."
-      },
-      {
-        "Name": "GitHub Desktop",
-        "Id": "GitHub.GitHubDesktop",
-        "Site": "desktop.github.com",
-        "Description": "Git без командной строки."
-      }
+    "Видео и музыка": [
+      {"Name": "VLC", "Id": "VideoLAN.VLC", "Site": "videolan.org", "Description": "Открывает любое видео"},
+      {"Name": "MPC-HC", "Id": "clsid2.mpc-hc", "Site": "github.com/clsid2/mpc-hc", "Description": "Лёгкий плеер для слабых ПК", "Repo": "clsid2/mpc-hc"},
+      {"Name": "K-Lite Codec Pack", "Id": "CodecGuide.K-LiteCodecPack.Standard", "Site": "codecguide.com", "Description": "Кодеки и плеер MPC-HC"},
+      {"Name": "AIMP", "Id": "AIMP.AIMP", "Site": "aimp.ru", "Description": "Музыкальный плеер на русском"},
+      {"Name": "foobar2000", "Id": "PeterPawlowski.foobar2000", "Site": "foobar2000.org", "Description": "Лёгкий музыкальный плеер"},
+      {"Name": "Spotify", "Id": "Spotify.Spotify", "Site": "spotify.com", "Description": "Музыка онлайн"},
+      {"Name": "OBS Studio", "Id": "OBSProject.OBSStudio", "Site": "obsproject.com", "Description": "Запись экрана и стримы", "Repo": "obsproject/obs-studio"},
+      {"Name": "HandBrake", "Id": "HandBrake.HandBrake", "Site": "handbrake.fr", "Description": "Сжимает и переводит видео в другой формат", "Repo": "HandBrake/HandBrake"},
+      {"Name": "Shotcut", "Id": "Meltytech.Shotcut", "Site": "shotcut.org", "Description": "Простой монтаж видео", "Repo": "mltframework/shotcut"},
+      {"Name": "Kdenlive", "Id": "KDE.Kdenlive", "Site": "kdenlive.org", "Description": "Монтаж видео с дорожками и эффектами"},
+      {"Name": "LosslessCut", "Id": "ch.LosslessCut", "Site": "github.com/mifi/lossless-cut", "Description": "Обрезает видео без потери качества", "Repo": "chrishuan9/LosslessCut-winget-rls", "Portable": true},
+      {"Name": "Parabolic", "Id": "Nickvision.Parabolic", "Site": "github.com/NickvisionApps/Parabolic", "Description": "Скачивает видео и музыку с сайтов", "Repo": "NickvisionApps/Parabolic"},
+      {"Name": "Audacity", "Id": "Audacity.Audacity", "Site": "audacityteam.org", "Description": "Запись и обработка звука", "Repo": "audacity/audacity"}
     ],
-    "Игры": [
-      {
-        "Name": "Steam",
-        "Id": "Valve.Steam",
-        "Site": "steampowered.com",
-        "Description": "Крупнейшая платформа для цифровой дистрибуции игр."
-      },
-      {
-        "Name": "Discord",
-        "Id": "Discord.Discord",
-        "Site": "discord.com",
-        "Description": "Платформа для голосового, видео и текстового общения."
-      },
-      {
-        "Name": "Heroic Games Launcher",
-        "Id": "HeroicGamesLauncher.HeroicGamesLauncher",
-        "Site": "heroicgameslauncher.com",
-        "Description": "Открытый игровой лаунчер для Epic Games, GOG и Amazon Games."
-      },
-      {
-        "Name": "GOG Galaxy",
-        "Id": "GOG.Galaxy",
-        "Site": "gog.com",
-        "Description": "Магазин игр без DRM."
-      },
-      {
-        "Name": "Epic Games",
-        "Id": "EpicGames.EpicGamesLauncher",
-        "Site": "epicgames.com",
-        "Description": "Магазин Epic Games."
-      },
-      {
-        "Name": "Prism Launcher",
-        "Id": "PrismLauncher.PrismLauncher",
-        "Site": "prismlauncher.org",
-        "Description": "Запуск Minecraft."
-      }
+    "Фото и графика": [
+      {"Name": "Paint.NET", "Id": "dotPDN.PaintDotNet", "Site": "getpaint.net", "Description": "Простой редактор картинок со слоями", "Repo": "paintdotnet/release"},
+      {"Name": "GIMP", "Id": "GIMP.GIMP.3", "Site": "gimp.org", "Description": "Бесплатная замена Photoshop"},
+      {"Name": "Krita", "Id": "KDE.Krita", "Site": "krita.org", "Description": "Рисование и иллюстрации"},
+      {"Name": "Inkscape", "Id": "Inkscape.Inkscape", "Site": "inkscape.org", "Description": "Векторная графика и логотипы"},
+      {"Name": "Blender", "Id": "BlenderFoundation.Blender", "Site": "blender.org", "Description": "3D-модели и анимация"},
+      {"Name": "Upscayl", "Id": "Upscayl.Upscayl", "Site": "upscayl.org", "Description": "Увеличивает картинки нейросетью", "Repo": "upscayl/upscayl"},
+      {"Name": "ImageGlass", "Id": "DuongDieuPhap.ImageGlass", "Site": "imageglass.org", "Description": "Быстрый просмотр картинок", "Repo": "d2phap/ImageGlass"},
+      {"Name": "IrfanView", "Id": "IrfanSkiljan.IrfanView", "Site": "irfanview.com", "Description": "Лёгкий просмотр картинок"},
+      {"Name": "Figma", "Id": "Figma.Figma", "Site": "figma.com", "Description": "Дизайн и макеты"}
     ],
-    "Диагностика (мастер)": [
-      {
-        "Name": "CPU-Z",
-        "Id": "CPUID.CPU-Z",
-        "Site": "cpuid.com",
-        "Description": "Подробности о процессоре, памяти и материнской плате."
-      },
-      {
-        "Name": "HWiNFO",
-        "Id": "REALiX.HWiNFO",
-        "Site": "hwinfo.com",
-        "Description": "Датчики температур, напряжений и полная информация о железе."
-      },
-      {
-        "Name": "CrystalDiskInfo",
-        "Id": "CrystalDewWorld.CrystalDiskInfo",
-        "Site": "crystalmark.info",
-        "Description": "Здоровье дисков по SMART."
-      },
-      {
-        "Name": "CrystalDiskMark",
-        "Id": "CrystalDewWorld.CrystalDiskMark",
-        "Site": "crystalmark.info",
-        "Description": "Тест скорости дисков."
-      },
-      {
-        "Name": "Ventoy",
-        "Id": "Ventoy.Ventoy",
-        "Site": "ventoy.net",
-        "Description": "Загрузочная флешка с несколькими образами."
-      },
-      {
-        "Name": "Rufus",
-        "Id": "Rufus.Rufus",
-        "Site": "rufus.ie",
-        "Description": "Запись образов Windows и Linux на флешку."
-      },
-      {
-        "Name": "OCCT",
-        "Id": "OCBase.OCCT.Personal",
-        "Site": "ocbase.com",
-        "Description": "Стресс-тесты процессора, видеокарты и блока питания."
-      }
+    "Документы и заметки": [
+      {"Name": "OnlyOffice", "Id": "ONLYOFFICE.DesktopEditors", "Site": "onlyoffice.com", "Description": "Похож на Word и Excel, открывает их файлы", "Repo": "ONLYOFFICE/DesktopEditors"},
+      {"Name": "LibreOffice", "Id": "TheDocumentFoundation.LibreOffice", "Site": "libreoffice.org", "Description": "Полный бесплатный офис"},
+      {"Name": "FreeOffice 2024", "Id": "SoftMaker.FreeOffice.2024", "Site": "freeoffice.com", "Description": "Лёгкий офис для слабых ПК"},
+      {"Name": "SumatraPDF", "Id": "SumatraPDF.SumatraPDF", "Site": "sumatrapdfreader.org", "Description": "Мгновенно открывает PDF и книги"},
+      {"Name": "PDF24", "Id": "geeksoftwareGmbH.PDF24Creator", "Site": "pdf24.org", "Description": "Склеить, разделить, сжать PDF"},
+      {"Name": "NAPS2", "Id": "Cyanfish.NAPS2", "Site": "naps2.com", "Description": "Сканирование в PDF", "Repo": "cyanfish/naps2"},
+      {"Name": "Obsidian", "Id": "Obsidian.Obsidian", "Site": "obsidian.md", "Description": "Заметки со связями", "Repo": "obsidianmd/obsidian-releases"},
+      {"Name": "Joplin", "Id": "Joplin.Joplin", "Site": "joplinapp.org", "Description": "Заметки с синхронизацией", "Repo": "laurent22/joplin"},
+      {"Name": "Notion", "Id": "Notion.Notion", "Site": "notion.so", "Description": "Заметки, базы и планы онлайн"},
+      {"Name": "Anki", "Id": "Anki.Anki", "Site": "apps.ankiweb.net", "Description": "Карточки для запоминания", "Repo": "ankitects/anki"},
+      {"Name": "Notepad++", "Id": "Notepad++.Notepad++", "Site": "notepad-plus-plus.org", "Description": "Удобный блокнот с вкладками", "Repo": "notepad-plus-plus/notepad-plus-plus"},
+      {"Name": "calibre", "Id": "calibre.calibre", "Site": "calibre-ebook.com", "Description": "Библиотека электронных книг"}
+    ],
+    "Файлы и загрузки": [
+      {"Name": "7-Zip", "Id": "7zip.7zip", "Site": "7-zip.org", "Description": "Архиватор: zip, 7z, rar", "Repo": "ip7z/7zip"},
+      {"Name": "NanaZip", "Id": "M2Team.NanaZip", "Site": "github.com/M2Team/NanaZip", "Description": "7-Zip в меню Windows 11", "Repo": "M2Team/NanaZip"},
+      {"Name": "WinRAR", "Id": "RARLab.WinRAR", "Site": "rarlab.com", "Description": "Архиватор, создаёт rar"},
+      {"Name": "PeaZip", "Id": "Giorgiotani.Peazip", "Site": "peazip.github.io", "Description": "Архиватор с шифрованием", "Repo": "peazip/PeaZip"},
+      {"Name": "qBittorrent", "Id": "qBittorrent.qBittorrent", "Site": "qbittorrent.org", "Description": "Торренты без рекламы"},
+      {"Name": "Free Download Manager", "Id": "SoftDeluxe.FreeDownloadManager", "Site": "freedownloadmanager.org", "Description": "Ускоряет загрузку файлов"},
+      {"Name": "LocalSend", "Id": "LocalSend.LocalSend", "Site": "localsend.org", "Description": "Файлы на телефон и другой ПК по Wi-Fi", "Repo": "localsend/localsend"},
+      {"Name": "Syncthing Tray", "Id": "Martchus.syncthingtray", "Site": "github.com/Martchus/syncthingtray", "Description": "Синхронизация папок между своими ПК", "Repo": "Martchus/syncthingtray", "Portable": true},
+      {"Name": "File Converter", "Id": "AdrienAllard.FileConverter", "Site": "file-converter.io", "Description": "Меняет формат файла правой кнопкой", "Repo": "Tichau/FileConverter"},
+      {"Name": "Double Commander", "Id": "alexx2000.DoubleCommander", "Site": "doublecmd.sourceforge.io", "Description": "Двухпанельный менеджер файлов", "Repo": "doublecmd/doublecmd"},
+      {"Name": "Files", "Id": "FilesCommunity.Files", "Site": "files.community", "Description": "Красивый проводник с вкладками"},
+      {"Name": "WinSCP", "Id": "WinSCP.WinSCP", "Site": "winscp.net", "Description": "Файлы на сервере: SFTP и FTP"},
+      {"Name": "Яндекс Диск", "Id": "Yandex.Disk", "Site": "disk.yandex.ru", "Description": "Облако Яндекса"},
+      {"Name": "Google Диск", "Id": "Google.GoogleDrive", "Site": "google.com/drive", "Description": "Облако Google"},
+      {"Name": "OneDrive", "Id": "Microsoft.OneDrive", "Site": "onedrive.live.com", "Description": "Облако Microsoft"}
+    ],
+    "Удобство Windows": [
+      {"Name": "PowerToys", "Id": "Microsoft.PowerToys", "Site": "learn.microsoft.com", "Description": "Набор полезных мелочей от Microsoft", "Repo": "microsoft/PowerToys"},
+      {"Name": "Everything", "Id": "voidtools.Everything", "Site": "voidtools.com", "Description": "Мгновенный поиск файлов"},
+      {"Name": "Flow Launcher", "Id": "Flow-Launcher.Flow-Launcher", "Site": "flowlauncher.com", "Description": "Быстрый поиск и запуск программ", "Repo": "Flow-Launcher/Flow.Launcher"},
+      {"Name": "Twinkle Tray", "Id": "xanderfrangos.twinkletray", "Site": "twinkletray.com", "Description": "Яркость мониторов из трея", "Repo": "xanderfrangos/twinkle-tray"},
+      {"Name": "EarTrumpet", "Id": "File-New-Project.EarTrumpet", "Site": "eartrumpet.app", "Description": "Громкость каждой программы отдельно"},
+      {"Name": "Windhawk", "Id": "RamenSoftware.Windhawk", "Site": "windhawk.net", "Description": "Моды для панели задач и окон", "Repo": "ramensoftware/windhawk"},
+      {"Name": "ExplorerPatcher", "Id": "valinet.ExplorerPatcher", "Site": "github.com/valinet/ExplorerPatcher", "Description": "Панель задач Windows 10 в Windows 11", "Repo": "valinet/ExplorerPatcher"},
+      {"Name": "StartAllBack", "Id": "StartIsBack.StartAllBack", "Site": "startallback.com", "Description": "Классический «Пуск» в Windows 11 (платная)"},
+      {"Name": "Open-Shell", "Id": "Open-Shell.Open-Shell-Menu", "Site": "open-shell.github.io", "Description": "Меню «Пуск» как в Windows 7", "Repo": "Open-Shell/Open-Shell-Menu"},
+      {"Name": "TranslucentTB", "Id": "CharlesMilette.TranslucentTB", "Site": "github.com/TranslucentTB/TranslucentTB", "Description": "Прозрачная панель задач", "Repo": "TranslucentTB/TranslucentTB"},
+      {"Name": "Lively Wallpaper", "Id": "rocksdanister.LivelyWallpaper", "Site": "rocksdanister.github.io", "Description": "Живые обои", "Repo": "rocksdanister/lively"},
+      {"Name": "Rainmeter", "Id": "Rainmeter.Rainmeter", "Site": "rainmeter.net", "Description": "Виджеты на рабочий стол", "Repo": "rainmeter/rainmeter"},
+      {"Name": "QuickLook", "Id": "QL-Win.QuickLook", "Site": "github.com/QL-Win/QuickLook", "Description": "Просмотр файла пробелом, как на Mac", "Repo": "QL-Win/QuickLook"},
+      {"Name": "Ditto", "Id": "Ditto.Ditto", "Site": "ditto-cp.sourceforge.io", "Description": "История буфера обмена", "Repo": "sabrogden/Ditto"},
+      {"Name": "ShareX", "Id": "ShareX.ShareX", "Site": "getsharex.com", "Description": "Скриншоты и запись экрана", "Repo": "ShareX/ShareX"},
+      {"Name": "Flameshot", "Id": "Flameshot.Flameshot", "Site": "flameshot.org", "Description": "Скриншоты с пометками", "Repo": "flameshot-org/flameshot"},
+      {"Name": "NormCap", "Id": "dynobo.NormCap", "Site": "github.com/dynobo/normcap", "Description": "Копирует текст с картинки", "Repo": "dynobo/normcap"},
+      {"Name": "AutoHotkey", "Id": "AutoHotkey.AutoHotkey", "Site": "autohotkey.com", "Description": "Свои горячие клавиши и макросы", "Repo": "AutoHotkey/AutoHotkey"},
+      {"Name": "LockHunter", "Id": "CrystalRich.LockHunter", "Site": "lockhunter.com", "Description": "Удаляет файл, занятый программой"},
+      {"Name": "BCUninstaller", "Id": "Klocman.BulkCrapUninstaller", "Site": "bcuninstaller.com", "Description": "Удаляет много программ сразу", "Repo": "BCUninstaller/Bulk-Crap-Uninstaller"},
+      {"Name": "NetTime", "Id": "MarkGriffiths.NetTime", "Site": "timesynctool.com", "Description": "Точное время на часах"}
+    ],
+    "Удалённый доступ": [
+      {"Name": "RustDesk", "Id": "gh:rustdesk/rustdesk", "Site": "rustdesk.com", "Description": "Удалённая помощь, замена AnyDesk", "Repo": "rustdesk/rustdesk"},
+      {"Name": "AnyDesk", "Id": "AnyDesk.AnyDesk", "Site": "anydesk.com", "Description": "Удалённый доступ к ПК"},
+      {"Name": "TeamViewer", "Id": "TeamViewer.TeamViewer", "Site": "teamviewer.com", "Description": "Удалённый доступ к ПК"},
+      {"Name": "Parsec", "Id": "Parsec.Parsec", "Site": "parsec.app", "Description": "Удалённый ПК с малой задержкой, для игр"}
+    ],
+    "Защита и пароли": [
+      {"Name": "Bitwarden", "Id": "Bitwarden.Bitwarden", "Site": "bitwarden.com", "Description": "Пароли на всех устройствах", "Repo": "bitwarden/clients"},
+      {"Name": "KeePassXC", "Id": "KeePassXCTeam.KeePassXC", "Site": "keepassxc.org", "Description": "Пароли в файле на своём ПК", "Repo": "keepassxreboot/keepassxc"},
+      {"Name": "VeraCrypt", "Id": "IDRIX.VeraCrypt", "Site": "veracrypt.fr", "Description": "Шифрует флешки и диски", "Repo": "veracrypt/VeraCrypt"},
+      {"Name": "Malwarebytes", "Id": "Malwarebytes.Malwarebytes", "Site": "malwarebytes.com", "Description": "Ищет и удаляет вирусы"},
+      {"Name": "AdwCleaner", "Id": "Malwarebytes.AdwCleaner", "Site": "malwarebytes.com", "Description": "Убирает рекламные программы", "Portable": true},
+      {"Name": "simplewall", "Id": "Henry++.simplewall", "Site": "github.com/henrypp/simplewall", "Description": "Решает, кому можно в интернет", "Repo": "henrypp/simplewall"}
+    ],
+    "Железо и тесты": [
+      {"Name": "FanControl", "Id": "Rem0o.FanControl", "Site": "getfancontrol.com", "Description": "Скорость вентиляторов", "Repo": "Rem0o/FanControl.Releases"},
+      {"Name": "MSI Afterburner", "Id": "Guru3D.Afterburner", "Site": "msi.com", "Description": "Разгон видеокарты и FPS поверх игры"},
+      {"Name": "CPU-Z", "Id": "CPUID.CPU-Z", "Site": "cpuid.com", "Description": "Процессор, память и плата"},
+      {"Name": "GPU-Z", "Id": "TechPowerUp.GPU-Z", "Site": "techpowerup.com", "Description": "Всё о видеокарте"},
+      {"Name": "HWiNFO", "Id": "REALiX.HWiNFO", "Site": "hwinfo.com", "Description": "Все датчики и температуры"},
+      {"Name": "CrystalDiskInfo", "Id": "CrystalDewWorld.CrystalDiskInfo", "Site": "crystalmark.info", "Description": "Здоровье диска"},
+      {"Name": "CrystalDiskMark", "Id": "CrystalDewWorld.CrystalDiskMark", "Site": "crystalmark.info", "Description": "Скорость диска"},
+      {"Name": "OCCT", "Id": "OCBase.OCCT.Personal", "Site": "ocbase.com", "Description": "Проверка ПК под нагрузкой", "Portable": true},
+      {"Name": "FurMark 2", "Id": "Geeks3D.FurMark.2", "Site": "geeks3d.com", "Description": "Нагрузка для видеокарты"},
+      {"Name": "OpenRGB", "Id": "OpenRGB.OpenRGB", "Site": "openrgb.org", "Description": "Подсветка всех устройств сразу", "Repo": "CalcProgrammer1/OpenRGB"},
+      {"Name": "DDU", "Id": "Wagnardsoft.DisplayDriverUninstaller", "Site": "wagnardsoft.com", "Description": "Полностью удаляет драйвер видеокарты"},
+      {"Name": "NVCleanstall", "Id": "TechPowerUp.NVCleanstall", "Site": "techpowerup.com", "Description": "Драйвер NVIDIA без лишнего"},
+      {"Name": "System Informer", "Id": "WinsiderSS.SystemInformer", "Site": "systeminformer.com", "Description": "Подробный диспетчер задач", "Repo": "winsiderss/si-builds"},
+      {"Name": "TrafficMonitor", "Id": "zhongyang219.TrafficMonitor.Full", "Site": "github.com/zhongyang219/TrafficMonitor", "Description": "Скорость сети и нагрузка на панели задач", "Repo": "zhongyang219/TrafficMonitor", "Portable": true}
+    ],
+    "Диски и флешки": [
+      {"Name": "Rufus", "Id": "Rufus.Rufus", "Site": "rufus.ie", "Description": "Загрузочная флешка с Windows", "Repo": "pbatard/rufus", "Portable": true},
+      {"Name": "Ventoy", "Id": "Ventoy.Ventoy", "Site": "ventoy.net", "Description": "Много образов на одной флешке", "Repo": "ventoy/Ventoy", "Portable": true},
+      {"Name": "balenaEtcher", "Id": "Balena.Etcher", "Site": "etcher.balena.io", "Description": "Записывает образ на флешку", "Repo": "balena-io/etcher"},
+      {"Name": "WizTree", "Id": "AntibodySoftware.WizTree", "Site": "diskanalyzer.com", "Description": "Что занимает место на диске"},
+      {"Name": "WinDirStat", "Id": "WinDirStat.WinDirStat", "Site": "windirstat.net", "Description": "Карта занятого места", "Repo": "windirstat/windirstat"},
+      {"Name": "Recuva", "Id": "Piriform.Recuva", "Site": "ccleaner.com", "Description": "Возвращает удалённые файлы"}
+    ],
+    "Разработка и ИИ": [
+      {"Name": "VS Code", "Id": "Microsoft.VisualStudioCode", "Site": "code.visualstudio.com", "Description": "Редактор кода"},
+      {"Name": "Git", "Id": "Git.Git", "Site": "git-scm.com", "Description": "Контроль версий", "Repo": "git-for-windows/git"},
+      {"Name": "GitHub Desktop", "Id": "GitHub.GitHubDesktop", "Site": "desktop.github.com", "Description": "Git без командной строки"},
+      {"Name": "Python 3.13", "Id": "Python.Python.3.13", "Site": "python.org", "Description": "Язык программирования"},
+      {"Name": "Node.js LTS", "Id": "OpenJS.NodeJS.LTS", "Site": "nodejs.org", "Description": "JavaScript вне браузера"},
+      {"Name": "Docker Desktop", "Id": "Docker.DockerDesktop", "Site": "docker.com", "Description": "Контейнеры"},
+      {"Name": "Windows Terminal", "Id": "Microsoft.WindowsTerminal", "Site": "github.com/microsoft/terminal", "Description": "Терминал с вкладками", "Repo": "microsoft/terminal"},
+      {"Name": "PuTTY", "Id": "PuTTY.PuTTY", "Site": "putty.org", "Description": "Подключение к серверам по SSH"},
+      {"Name": "VirtualBox", "Id": "Oracle.VirtualBox", "Site": "virtualbox.org", "Description": "Виртуальные компьютеры"},
+      {"Name": "LM Studio", "Id": "ElementLabs.LMStudio", "Site": "lmstudio.ai", "Description": "Нейросети на своём ПК"},
+      {"Name": "Ollama", "Id": "Ollama.Ollama", "Site": "ollama.com", "Description": "Нейросети на своём ПК для программ", "Repo": "ollama/ollama"}
     ]
   }
 }
