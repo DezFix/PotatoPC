@@ -3,7 +3,6 @@
     "Браузеры": [
       {"Name": "Google Chrome", "Id": "Google.Chrome", "Site": "google.com/chrome", "Description": "Самый популярный браузер"},
       {"Name": "Mozilla Firefox", "Id": "Mozilla.Firefox", "Site": "firefox.com", "Description": "Открытый браузер, бережёт приватность"},
-      {"Name": "Яндекс Браузер", "Id": "Yandex.Browser", "Site": "browser.yandex.ru", "Description": "С переводом видео и Алисой"},
       {"Name": "Opera", "Id": "Opera.Opera", "Site": "opera.com", "Description": "Встроенный VPN и блокировка рекламы"},
       {"Name": "Opera GX", "Id": "Opera.OperaGX", "Site": "opera.com/gx", "Description": "Для игроков: ограничивает память и процессор"},
       {"Name": "Brave", "Id": "Brave.Brave", "Site": "brave.com", "Description": "Сам блокирует рекламу и слежку", "Repo": "brave/brave-browser"},
@@ -20,7 +19,6 @@
       {"Name": "Vesktop", "Id": "Vencord.Vesktop", "Site": "vesktop.dev", "Description": "Лёгкий Discord с плагинами", "Repo": "Vencord/Vesktop"},
       {"Name": "TeamSpeak 3", "Id": "TeamSpeakSystems.TeamSpeakClient", "Site": "teamspeak.com", "Description": "Голосовая связь для игр"},
       {"Name": "Viber", "Id": "Rakuten.Viber", "Site": "viber.com", "Description": "Мессенджер и звонки"},
-      {"Name": "VK Мессенджер", "Id": "VKontakte.VKMessenger", "Site": "vk.me", "Description": "Сообщения и звонки ВКонтакте"},
       {"Name": "Signal", "Id": "OpenWhisperSystems.Signal", "Site": "signal.org", "Description": "Мессенджер с защитой переписки"},
       {"Name": "Zoom", "Id": "Zoom.Zoom", "Site": "zoom.us", "Description": "Видеозвонки и встречи"},
       {"Name": "Microsoft Teams", "Id": "Microsoft.Teams", "Site": "teams.microsoft.com", "Description": "Рабочие чаты и встречи"},
@@ -75,7 +73,6 @@
       {"Name": "VLC", "Id": "VideoLAN.VLC", "Site": "videolan.org", "Description": "Открывает любое видео"},
       {"Name": "MPC-HC", "Id": "clsid2.mpc-hc", "Site": "github.com/clsid2/mpc-hc", "Description": "Лёгкий плеер для слабых ПК", "Repo": "clsid2/mpc-hc"},
       {"Name": "K-Lite Codec Pack", "Id": "CodecGuide.K-LiteCodecPack.Standard", "Site": "codecguide.com", "Description": "Кодеки и плеер MPC-HC"},
-      {"Name": "AIMP", "Id": "AIMP.AIMP", "Site": "aimp.ru", "Description": "Музыкальный плеер на русском"},
       {"Name": "foobar2000", "Id": "PeterPawlowski.foobar2000", "Site": "foobar2000.org", "Description": "Лёгкий музыкальный плеер"},
       {"Name": "Spotify", "Id": "Spotify.Spotify", "Site": "spotify.com", "Description": "Музыка онлайн"},
       {"Name": "OBS Studio", "Id": "OBSProject.OBSStudio", "Site": "obsproject.com", "Description": "Запись экрана и стримы", "Repo": "obsproject/obs-studio"},
@@ -98,7 +95,6 @@
       {"Name": "Figma", "Id": "Figma.Figma", "Site": "figma.com", "Description": "Дизайн и макеты"}
     ],
     "Документы и заметки": [
-      {"Name": "OnlyOffice", "Id": "ONLYOFFICE.DesktopEditors", "Site": "onlyoffice.com", "Description": "Похож на Word и Excel, открывает их файлы", "Repo": "ONLYOFFICE/DesktopEditors"},
       {"Name": "LibreOffice", "Id": "TheDocumentFoundation.LibreOffice", "Site": "libreoffice.org", "Description": "Полный бесплатный офис"},
       {"Name": "FreeOffice 2024", "Id": "SoftMaker.FreeOffice.2024", "Site": "freeoffice.com", "Description": "Лёгкий офис для слабых ПК"},
       {"Name": "SumatraPDF", "Id": "SumatraPDF.SumatraPDF", "Site": "sumatrapdfreader.org", "Description": "Мгновенно открывает PDF и книги"},
@@ -124,7 +120,6 @@
       {"Name": "Double Commander", "Id": "alexx2000.DoubleCommander", "Site": "doublecmd.sourceforge.io", "Description": "Двухпанельный менеджер файлов", "Repo": "doublecmd/doublecmd"},
       {"Name": "Files", "Id": "FilesCommunity.Files", "Site": "files.community", "Description": "Красивый проводник с вкладками"},
       {"Name": "WinSCP", "Id": "WinSCP.WinSCP", "Site": "winscp.net", "Description": "Файлы на сервере: SFTP и FTP"},
-      {"Name": "Яндекс Диск", "Id": "Yandex.Disk", "Site": "disk.yandex.ru", "Description": "Облако Яндекса"},
       {"Name": "Google Диск", "Id": "Google.GoogleDrive", "Site": "google.com/drive", "Description": "Облако Google"},
       {"Name": "OneDrive", "Id": "Microsoft.OneDrive", "Site": "onedrive.live.com", "Description": "Облако Microsoft"}
     ],
