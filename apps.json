@@ -28,32 +28,15 @@
       {"Name": "Steam", "Id": "Valve.Steam", "Site": "store.steampowered.com", "Description": "Магазин и библиотека игр"},
       {"Name": "Epic Games", "Id": "EpicGames.EpicGamesLauncher", "Site": "epicgames.com", "Description": "Магазин с бесплатными играми каждую неделю"},
       {"Name": "GOG Galaxy", "Id": "GOG.Galaxy", "Site": "gog.com", "Description": "Игры без защиты DRM"},
+      {"Name": "itch.io", "Id": "ItchIo.Itch", "Site": "itch.io", "Description": "Инди-игры, много бесплатных"},
       {"Name": "Ubisoft Connect", "Id": "Ubisoft.Connect", "Site": "ubisoft.com", "Description": "Игры Ubisoft"},
       {"Name": "EA App", "Id": "ElectronicArts.EADesktop", "Site": "ea.com", "Description": "Игры Electronic Arts"},
-      {"Name": "Roblox", "Id": "Roblox.Roblox", "Site": "roblox.com", "Description": "Игровая платформа"},
       {"Name": "osu!", "Id": "ppy.osu", "Site": "osu.ppy.sh", "Description": "Ритм-игра", "Repo": "ppy/osu"},
       {"Name": "Heroic Games Launcher", "Id": "HeroicGamesLauncher.HeroicGamesLauncher", "Site": "heroicgameslauncher.com", "Description": "Игры Epic, GOG и Amazon в одном окне", "Repo": "Heroic-Games-Launcher/HeroicGamesLauncher"},
       {"Name": "Playnite", "Id": "Playnite.Playnite", "Site": "playnite.link", "Description": "Все игры из всех магазинов вместе", "Repo": "JosefNemec/Playnite"},
       {"Name": "Moonlight", "Id": "MoonlightGameStreamingProject.Moonlight", "Site": "moonlight-stream.org", "Description": "Игры с мощного ПК на другом экране", "Repo": "moonlight-stream/moonlight-qt"},
       {"Name": "Sunshine", "Id": "LizardByte.Sunshine", "Site": "app.lizardbyte.dev", "Description": "Раздаёт игры с этого ПК для Moonlight", "Repo": "LizardByte/Sunshine"},
       {"Name": "DLSS Swapper", "Id": "beeradmoore.dlss-swapper", "Site": "github.com/beeradmoore/dlss-swapper", "Description": "Меняет версию DLSS, FSR и XeSS в играх", "Repo": "beeradmoore/dlss-swapper"}
-    ],
-    "Minecraft и моды": [
-      {"Name": "Prism Launcher", "Id": "PrismLauncher.PrismLauncher", "Site": "prismlauncher.org", "Description": "Minecraft: сборки, моды, разные версии", "Repo": "PrismLauncher/PrismLauncher"},
-      {"Name": "Minecraft Launcher", "Id": "Mojang.MinecraftLauncher", "Site": "minecraft.net", "Description": "Официальный лаунчер Minecraft"},
-      {"Name": "Modrinth App", "Id": "Modrinth.ModrinthApp", "Site": "modrinth.com", "Description": "Моды и сборки для Minecraft"},
-      {"Name": "CurseForge", "Id": "Overwolf.CurseForge", "Site": "curseforge.com", "Description": "Моды для Minecraft, WoW и других игр"},
-      {"Name": "ATLauncher", "Id": "ATLauncher.ATLauncher", "Site": "atlauncher.com", "Description": "Готовые сборки Minecraft"},
-      {"Name": "r2modman", "Id": "gh:ebkr/r2modmanPlus", "Site": "thunderstore.io", "Description": "Моды для Lethal Company, Valheim, Risk of Rain 2", "Repo": "ebkr/r2modmanPlus"}
-    ],
-    "Эмуляторы": [
-      {"Name": "PCSX2", "Id": "PCSX2Team.PCSX2", "Site": "pcsx2.net", "Description": "Игры PlayStation 2", "Repo": "PCSX2/pcsx2"},
-      {"Name": "DuckStation", "Id": "Stenzek.DuckStation", "Site": "duckstation.org", "Description": "Игры PlayStation 1", "Repo": "stenzek/duckstation", "Portable": true},
-      {"Name": "PPSSPP", "Id": "PPSSPPTeam.PPSSPP", "Site": "ppsspp.org", "Description": "Игры PSP", "Repo": "hrydgard/ppsspp", "Portable": true},
-      {"Name": "Azahar", "Id": "AzaharEmu.Azahar", "Site": "azahar-emu.org", "Description": "Игры Nintendo 3DS", "Repo": "azahar-emu/azahar"},
-      {"Name": "mGBA", "Id": "JeffreyPfau.mGBA", "Site": "mgba.io", "Description": "Игры Game Boy Advance", "Repo": "mgba-emu/mgba"},
-      {"Name": "RetroArch", "Id": "Libretro.RetroArch", "Site": "retroarch.com", "Description": "Много старых приставок в одной программе"},
-      {"Name": "ScummVM", "Id": "ScummVM.ScummVM", "Site": "scummvm.org", "Description": "Старые квесты на новом ПК"}
     ],
     "Для работы игр": [
       {"Name": "Visual C++ 2015-2022 x64", "Id": "Microsoft.VCRedist.2015+.x64", "Site": "visualstudio.microsoft.com", "Description": "Без него не идут многие игры и программы"},
@@ -195,6 +178,7 @@
       {"Name": "Docker Desktop", "Id": "Docker.DockerDesktop", "Site": "docker.com", "Description": "Контейнеры"},
       {"Name": "Windows Terminal", "Id": "Microsoft.WindowsTerminal", "Site": "github.com/microsoft/terminal", "Description": "Терминал с вкладками", "Repo": "microsoft/terminal"},
       {"Name": "PuTTY", "Id": "PuTTY.PuTTY", "Site": "putty.org", "Description": "Подключение к серверам по SSH"},
+      {"Name": "WindTerm", "Id": "kingToolbox.WindTerm", "Site": "github.com/kingToolbox/WindTerm", "Description": "SSH, SFTP и терминал с вкладками", "Repo": "kingToolbox/WindTerm", "Portable": true},
       {"Name": "VirtualBox", "Id": "Oracle.VirtualBox", "Site": "virtualbox.org", "Description": "Виртуальные компьютеры"},
       {"Name": "LM Studio", "Id": "ElementLabs.LMStudio", "Site": "lmstudio.ai", "Description": "Нейросети на своём ПК"},
       {"Name": "Ollama", "Id": "Ollama.Ollama", "Site": "ollama.com", "Description": "Нейросети на своём ПК для программ", "Repo": "ollama/ollama"}
