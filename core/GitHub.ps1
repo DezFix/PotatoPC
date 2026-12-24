@@ -270,7 +270,7 @@ function Get-GitHubInstalled {
     if (-not @($Apps).Count) { return $out }
     $inst = @(Get-InstalledPrograms)
     foreach ($a in $Apps) {
-        $k = Get-ProgramNameKey $a.Name
+        $k = Get-ProgramNameKey $(if ($a.InstName) { $a.InstName } else { $a.Name })
         foreach ($p in $inst) { if ((Get-ProgramNameKey $p.Name) -eq $k) { $out[$a.Id] = [string]$p.Version; break } }
     }
     return $out

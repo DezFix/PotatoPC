@@ -71,7 +71,7 @@ function Build-Page_programs {
     $ui.Rail.Width = 190
     $ui.Rail.VerticalAlignment = 'Top'
     $ui.Rail.RenderTransform = New-Object System.Windows.Media.TranslateTransform
-    foreach ($cname in @('') + @($cat.Categories.Keys)) { [void]$ui.Rail.Children.Add((New-ProgramCatButton -Name $cname)) }
+    foreach ($cname in @('*', '') + @($cat.Categories.Keys)) { [void]$ui.Rail.Children.Add((New-ProgramCatButton -Name $cname)) }
     [void]$ui.InstallPane.Children.Add($ui.Rail)
     $ui.Scroll.Add_ScrollChanged({ Update-ProgramRail })
     $ui.Scroll.Add_SizeChanged({ Update-ProgramRail; Update-ProgramChips })
@@ -140,12 +140,12 @@ function Build-Page_programs {
 }
 
 function New-ProgramCatButton {
-    # Строка списка категорий: название и сколько программ. '' - весь каталог.
+    # Строка списка категорий: название и сколько программ. '' - весь каталог, '*' - «Избранное автора».
     param([string]$Name)
     $n = New-Text -Text '' -Size 12 -Color 'Muted' -Margin (8, 0, 0, 0)
     [System.Windows.Controls.DockPanel]::SetDock($n, 'Right')
     $t = New-Object System.Windows.Controls.TextBlock
-    $t.Text = if ($Name) { $Name } else { 'Все программы' }
+    $t.Text = switch ($Name) { '*' { '★ Избранное автора' } '' { 'Все программы' } default { $Name } }
     $t.TextTrimming = 'CharacterEllipsis'; $t.VerticalAlignment = 'Center'
     $dp = New-Object System.Windows.Controls.DockPanel
     [void]$dp.Children.Add($n); [void]$dp.Children.Add($t)
@@ -691,13 +691,16 @@ function Update-ProgramFilter {
     $q = ([string]$ui.Search.Text).Trim()
     # Поменяли запрос - старые находки из интернета убираем.
     if ($ui.SearchQ -and $q -ne $ui.SearchQ) { Clear-ProgramSearch }
-    $num = @{ '' = 0 }; $shown = @{}; $total = 0
+    $favs = @($ui.Catalog.Favorites)
+    $num = @{ '' = 0; '*' = 0 }; $shown = @{}; $total = 0
     foreach ($c in $ui.Checks.Values) {
         if ($c.Search) { continue }
         $fit = (Test-ProgramMatch -Entry $c -Query $q -Source $ui.Source) -and -not ($ui.HideInst -and $ui.Installed.ContainsKey($c.App.Id))
+        $fav = $favs -contains $c.App.Id
+        if ($fit -and $fav) { $num['*']++ }
         if ($fit) { $num['']++; $num[$c.Cat] = 1 + [int]$num[$c.Cat] }
         # Поиск идёт по всему каталогу, а не только по открытой категории.
-        $ok = $fit -and ($q -or -not $ui.Cat -or $c.Cat -eq $ui.Cat)
+        $ok = $fit -and ($q -or -not $ui.Cat -or $c.Cat -eq $ui.Cat -or ($ui.Cat -eq '*' -and $fav))
         if ($ok) { $shown[$c.Cat] = $true; $total++ }
         $c.Card.Visibility = if ($ok) { 'Visible' } else { 'Collapsed' }
     }
@@ -709,12 +712,12 @@ function Update-ProgramFilter {
         $b.Button.Background = if ($on) { Get-Brush 'AccentDim' } else { [System.Windows.Media.Brushes]::Transparent }
         $b.Button.Foreground = Get-Brush $(if ($on) { 'Accent' } else { 'Text' })
         $b.Button.FontWeight = if ($on) { 'SemiBold' } else { 'Normal' }
-        # Пустые категории (фильтр, поиск) не мешают; открытая и «Все программы» видны всегда.
-        $b.Button.Visibility = if ($num[$k] -or $on -or -not $k) { 'Visible' } else { 'Collapsed' }
+        # Пустые категории (фильтр, поиск) не мешают; открытая, «Все программы» и «Избранное автора» видны всегда.
+        $b.Button.Visibility = if ($num[$k] -or $on -or -not $k -or $k -eq '*') { 'Visible' } else { 'Collapsed' }
     }
     foreach ($k in $ui.SrcBtns.Keys) { Set-ChipActive -Button $ui.SrcBtns[$k] -Active ($k -eq $ui.Source) }
     Set-ChipActive -Button $ui.HideBtn -Active $ui.HideInst
-    $ui.NoneText.Text = if ($q) { 'В каталоге такого нет - поищите в интернете.' } else { 'Здесь ничего нет: измените фильтр или категорию.' }
+    $ui.NoneText.Text = if ($q) { 'В каталоге такого нет - поищите в интернете.' } elseif ($ui.Cat -eq '*' -and -not $favs.Count) { 'Скоро здесь появятся программы, которые советует автор PotatoPC.' } else { 'Здесь ничего нет: измените фильтр или категорию.' }
     $ui.NoneText.Visibility = if ($total) { 'Collapsed' } else { 'Visible' }
     $where = switch ($ui.Source) { 'github' { 'на GitHub' } 'winget' { 'в winget' } default { 'в winget и на GitHub' } }
     Set-ButtonText -Button $ui.SearchBtn -Text ('Искать «' + $q + '» ' + $where + ' (Enter)')

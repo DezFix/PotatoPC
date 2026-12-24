@@ -359,6 +359,16 @@ Describe 'Каталог программ и GitHub' {
         @($apps | Group-Object { $_.Id } | Where-Object { $_.Count -gt 1 }).Count | Should -Be 0
         @($apps | Where-Object { $_.Id -like 'gh:*' -and (ConvertTo-GitHubRepo $_.Id) -ne $_.Repo }).Count | Should -Be 0
     }
+    It '«Избранное автора» ссылается только на программы каталога' {
+        $cat = Get-AppCatalog
+        $ids = @($cat.Categories.Values | ForEach-Object { $_ } | ForEach-Object { $_.Id })
+        @($cat.Favorites | Where-Object { $ids -notcontains $_ }).Count | Should -Be 0
+    }
+    It 'находит установленную программу по имени из Windows' {
+        . (Join-Path $Root 'pages\52_uninstall.ps1')
+        Mock Get-InstalledPrograms { @(@{ Name = 'Prism Launcher'; Version = '9.0' }, @{ Name = 'Prism'; Version = '1.4.4' }) }
+        (Get-GitHubInstalled -Apps @(@{ Id = 'gh:a/b'; Name = 'Prism Download Manager'; InstName = 'Prism' }))['gh:a/b'] | Should -Be '1.4.4'
+    }
     It 'разбирает ссылки на проект' {
         ConvertTo-GitHubRepo 'https://github.com/PrismLauncher/PrismLauncher/releases' | Should -Be 'PrismLauncher/PrismLauncher'
         ConvertTo-GitHubRepo 'gh:rustdesk/rustdesk' | Should -Be 'rustdesk/rustdesk'

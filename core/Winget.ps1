@@ -193,14 +193,17 @@ function Get-WingetErrorHint {
 function Get-AppCatalog {
     # apps.json: { Categories: { "Имя": [ {Name, Id, Description, Site, Repo, Portable} ] } }
     # Repo - релизы лежат на GitHub (метка на карточке); Id «gh:владелец/проект» - ставим сами из релиза (core\GitHub.ps1).
+    # InstName - имя в списке программ Windows, если оно не такое, как в каталоге.
+    # Favorites: [ Id, ... ] - раздел «Избранное автора»; сами программы при этом лежат в своих категориях.
     # Старый формат (ManualCategories) тоже понимаем. Наборы (Kits) убраны - вместо них «Мастерская Potato».
-    $cat = @{ Categories = [ordered]@{} }
+    $cat = @{ Categories = [ordered]@{}; Favorites = @() }
     try {
         $j = Get-Content -LiteralPath $AppsJsonPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         $cats = if ($j.Categories) { $j.Categories } else { $j.ManualCategories }
         foreach ($p in $cats.PSObject.Properties) {
-            $cat.Categories[$p.Name] = @($p.Value | ForEach-Object { @{ Name = [string]$_.Name; Id = [string]$_.Id; Desc = [string]$_.Description; Site = [string]$_.Site; Repo = [string]$_.Repo; Portable = [bool]$_.Portable } })
+            $cat.Categories[$p.Name] = @($p.Value | ForEach-Object { @{ Name = [string]$_.Name; Id = [string]$_.Id; Desc = [string]$_.Description; Site = [string]$_.Site; Repo = [string]$_.Repo; Portable = [bool]$_.Portable; InstName = [string]$_.InstName } })
         }
+        $cat.Favorites = @($j.Favorites | Where-Object { $_ } | ForEach-Object { [string]$_ })
     } catch {}
     return $cat
 }

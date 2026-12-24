@@ -1,4 +1,5 @@
 {
+  "Favorites": [],
   "Categories": {
     "Браузеры": [
       {"Name": "Google Chrome", "Id": "Google.Chrome", "Site": "google.com/chrome", "Description": "Самый популярный браузер"},
@@ -98,6 +99,7 @@
       {"Name": "WinRAR", "Id": "RARLab.WinRAR", "Site": "rarlab.com", "Description": "Архиватор, создаёт rar"},
       {"Name": "PeaZip", "Id": "Giorgiotani.Peazip", "Site": "peazip.github.io", "Description": "Архиватор с шифрованием", "Repo": "peazip/PeaZip"},
       {"Name": "qBittorrent", "Id": "qBittorrent.qBittorrent", "Site": "qbittorrent.org", "Description": "Торренты без рекламы"},
+      {"Name": "Prism Download Manager", "Id": "gh:FortoGraphy/prism-download-manager", "Site": "prismdl.site", "Description": "Качает файлы, видео и торренты в много потоков", "Repo": "FortoGraphy/prism-download-manager", "InstName": "Prism"},
       {"Name": "Free Download Manager", "Id": "SoftDeluxe.FreeDownloadManager", "Site": "freedownloadmanager.org", "Description": "Ускоряет загрузку файлов"},
       {"Name": "LocalSend", "Id": "LocalSend.LocalSend", "Site": "localsend.org", "Description": "Файлы на телефон и другой ПК по Wi-Fi", "Repo": "localsend/localsend"},
       {"Name": "Syncthing Tray", "Id": "Martchus.syncthingtray", "Site": "github.com/Martchus/syncthingtray", "Description": "Синхронизация папок между своими ПК", "Repo": "Martchus/syncthingtray", "Portable": true},
