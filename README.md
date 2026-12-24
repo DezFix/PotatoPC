@@ -1,85 +1,90 @@
-﻿# PotatoPC v7
+<div align="center">
 
-Ускорение, очистка, защита и проверка Windows 10/11, в первую очередь для слабых ПК.
+# PotatoPC
 
-## Что умеет
+**Speeds up, cleans, protects and checks Windows 10 and 11**
 
-| Раздел | Что внутри |
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
+
+**English** · [Русский](README.ru.md)
+
+[Website](https://dezfix.github.io/potatopc/) · [Your own plugins](docs/PLUGINS.md) · [Report a bug](https://github.com/DezFix/PotatoPC/issues)
+
+</div>
+
+PotatoPC finds what slows a computer down and helps to fix it. It is made first of all for weak PCs. Changes can be undone, and nothing is applied until you press the button. The interface is in Russian.
+
+## Features
+
+- **System score.** Speed, cleanliness, privacy and security from 0 to 100, with a list of problems and ways to fix them.
+- **Tweaks.** Ready sets for a weak PC, office and games. You can see what a tweak changes, whether it is applied, and undo it.
+- **Cleaning.** Temporary files, caches of browsers, games and programs. Your own folders are protected.
+- **Programs and drivers.** Installs and updates programs with winget, removes them with their leftovers, updates and backs up drivers.
+- **Network.** Speed, step-by-step diagnostics, choice of a fast DNS.
+- **Repair.** Fixes Windows, the network, updates, sound and printing.
+- **PC test.** Processor, heat, memory, disk, battery and video, with a report for a client.
+- **Work without the internet.** A portable version on a flash drive.
+
+All sections are described in the [guide](docs/GUIDE.md).
+
+## Run
+
+| Way | Who it is for |
 |---|---|
-| **Главная** | Сводка о железе, оценка системы 0–100 по скорости, чистоте, приватности и безопасности, список проблем с переходом к исправлению, кнопка «Оптимизировать» |
-| **Твики** | Плагины из `scripts\`: поиск, разделы, пресеты (Слабый ПК / Офис / Игры), статус «применено», откат раздела, «что именно меняет твик», набор твиков в файл - чтобы настроить другие ПК так же |
-| **Очистка** | Temp, кэши браузеров, игр и программ, корзина, шейдеры. Защита пользовательских папок, отчёт об удалённом |
-| **Реестр** | Не «чистка» ради цифр: вирусные блокировки (диспетчер задач, IFEO, Winlogon, Защитник), автозагрузка и задачи в никуда, битые пункты меню, ассоциации и App Paths. Копия перед изменением, откат из «Истории» |
-| **Автозагрузка** | Программы, задачи и службы, оценка влияния, «Выключить рекомендованные», время загрузки Windows |
-| **Программы** | Установка, поиск, обновления (через winget). Если winget нет — ставит его сам. «Мастерская Potato» — свои установщики: Microsoft Office с выбором редакции, языков и приложений, компоненты для старых игр и программ (.NET 3.5, DirectPlay) |
-| **Удаление программ** | Все программы и приложения Store: размер, дата, пакетное и тихое удаление, поиск остатков (папки, реестр, ярлыки) с удалением в Корзину |
-| **Драйверы** | Подписанные драйверы из Microsoft Update, устройства с ошибками, резервная копия и восстановление драйверов |
-| **Сеть** | Замер скорости (Cloudflare), диагностика по шагам с вердиктом и кнопкой исправления, сброс DNS/прокси/hosts/Winsock; сведения: DNS (безопасный, с замером и подбором самого быстрого), адаптеры, пароли сохранённых Wi-Fi, соединения программ, трассировка |
-| **Пользователи** | Создание и удаление учётных записей, пароли, права администратора, автовход, гость. Файлы пользователя на другом диске (D:): переживают переустановку Windows, а после неё возвращаются новой учётке вместе с данными браузеров и программ. Работает и в Windows Home |
-| **Защита** | Защитник Windows (проверки, базы), настройки безопасности, угон браузера (поисковик, расширения, политики, прокси) |
-| **Обслуживание** | Классические панели Windows (со значками), автообслуживание по расписанию, данные PotatoPC, портативный режим |
-| **Ремонт** | «Починить Windows» с поиском проблем, починка вручную (DISM+SFC, диск, сеть, Центр обновления, кэш значков, Store, winget, звук, печать, устройства), исправления «если сломалось после обновления» |
-| **Тест ПК** | Режим мастера: процессор, нагрев, память, диск (скорость и SMART), батарея, видео. Оценка, рекомендации, HTML-отчёт для клиента |
-| **История и откаты** | Журнал действий, откаты по разделам, точки восстановления |
+| By link | Most people. Nothing to install |
+| From a folder | If you have downloaded the project |
+| Portable version | For a PC without the internet |
 
-## Запуск
+By link, in PowerShell:
 
 ```powershell
-# по ссылке
 irm https://raw.githubusercontent.com/DezFix/PotatoPC/main/menu.ps1 | iex
-
-# из папки
-powershell -STA -NoProfile -ExecutionPolicy Bypass -File menu.ps1
-
-# со сверкой SHA256 архива релиза
-.\Install-PotatoPC.ps1 -ExpectedHash '<SHA256_ZIP>'
 ```
 
-Нужны права администратора: если их нет, программа перезапустится сама. По ссылке скачивается архив ветки `main`, и перед запуском каждый файл сверяется с `SHA256SUMS`.
-
-**Сразу с отмеченными твиками.** Откроется страница «Твики» с уже отмеченными твиками - применяете вы сами кнопкой «Применить»:
+From a folder:
 
 ```powershell
-# пресет: potato, office или game
-$env:POTATOPC_PRESET='office'; irm https://raw.githubusercontent.com/DezFix/PotatoPC/main/menu.ps1 | iex
-
-# свой набор, сохранённый кнопкой «Набор» → «Сохранить отмеченные в файл…» (путь или ссылка https)
-$env:POTATOPC_TWEAKS='D:\набор.json'; irm https://raw.githubusercontent.com/DezFix/PotatoPC/main/menu.ps1 | iex
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File menu.ps1
 ```
 
-**Портативная версия.** На странице «Обслуживание» кнопка «Создать на флешке…» собирает папку `PotatoPC` с файлом `Запустить PotatoPC.cmd`. Она запускается без интернета: твики, откаты, очистка и починка Windows работают, установка программ и драйверов - нет. Журнал, история и отчёты хранятся в `data\` рядом с программой (это включает файл `portable.txt`). Удобно, когда на чужом ПК не работает сеть.
+The program needs administrator rights and asks for them itself. With the link it downloads the `main` branch and compares every file with `SHA256SUMS` before the start. The portable version and other ways are in the [guide](docs/GUIDE.md#ways-to-run).
 
-## Свои плагины
+## Quick start
 
-Положите `.ps1` с шапкой в `scripts\<NN Раздел>\` — он появится на странице «Твики». Вкладку можно добавить так же: файл в `pages\`. Подробности и примеры — в [docs/PLUGINS.md](docs/PLUGINS.md).
+1. Run the program and look at the score on **Главная** (Home).
+2. Press **Оптимизировать** (Optimize) or open a problem from the list.
+3. On **Твики** (Tweaks) choose a set, look through it and press **Применить** (Apply).
+4. If something went wrong, open **История и откаты** (History and rollbacks).
 
-## Структура
+## Limitations
 
+- **Read what you change.** Tweaks marked as risky can turn off functions you need. Leave **Точка восстановления** (Restore point) checked when you apply them.
+- **Cleaning and other one-time actions cannot be undone.** They have no rollback.
+- **Other people's plugins run with administrator rights.** Use only those you trust.
+- **Without the internet** programs and drivers cannot be installed.
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [Guide](docs/GUIDE.md) | Sections of the program, ways to run, sets of tweaks |
+| [Plugins](docs/PLUGINS.md) | How to add your own tweak or tab |
+| [Cleaning rules](cleaner/README.md) | Where the paths come from and what is never cleaned |
+| [Development](docs/DEVELOPMENT.md) | Structure, tests, file check |
+
+## Build
+
+There is nothing to build: these are PowerShell scripts. After any change, update `SHA256SUMS`, otherwise the start by link will not work:
+
+```powershell
+tools\New-ReleaseHashes.ps1
 ```
-menu.ps1            точка входа: права, загрузка, окно
-core\               ядро: настройки, фоновые задачи, плагины, система, winget, интерфейс
-pages\              вкладки (каждая - плагин)
-scripts\            твики (плагины)
-cleaner\            движок очистки и правила
-assets\             тема, окно, тесты производительности (C#)
-tools\              генерация SHA256SUMS для релиза (в архив по ссылке не входит)
-tests\              тесты Pester (в архив по ссылке не входит)
-```
 
-## Для разработчика
+## Support
 
-* Перед коммитом пересоберите манифест: `tools\New-ReleaseHashes.ps1`.
-* Тесты: `Invoke-Pester .\tests` (Pester 5).
-* Все `.ps1` хранятся в UTF-8 с BOM.
-* Опорные значения «Теста ПК» (100 = средний новый ноутбук 2025 года) лежат в `Get-TestReference`. Их можно переопределить файлом `assets\test-reference.json`, например `{ "CpuSingle": 300000000 }`.
+PotatoPC is free. If you find it useful, you can support it on [Ko-fi](https://ko-fi.com/dezfix).
 
-## Атрибуция
+## License
 
-* Логотип-картошка нарисован по мотивам [Twemoji](https://github.com/twitter/twemoji) potato (CC-BY 4.0).
-* Иконки интерфейса — собственные контурные значки.
-
-## Лицензия
-
-PotatoPC распространяется под [GNU General Public License v3.0](LICENSE), Copyright (C) 2026 PotatoPS Team.
-
-Это копилефт: берите, меняйте, используйте где угодно, в том числе в коммерческих целях. Если распространяете изменённую версию (в том числе собранную в exe), исходники обязаны остаться открытыми под той же лицензией. Гарантий нет.
+[GPL-3.0](LICENSE), Copyright (C) 2026 PotatoPS Team. The potato logo is based on [Twemoji](https://github.com/twitter/twemoji) (CC BY 4.0). Sources of the cleaning rules are listed [separately](cleaner/README.md).
