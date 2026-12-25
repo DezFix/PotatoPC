@@ -1,5 +1,15 @@
 {
-  "Favorites": [],
+  "Favorites": [
+    "LibreWolf.LibreWolf",
+    "gh:FortoGraphy/prism-download-manager",
+    "AdrienAllard.FileConverter",
+    "valinet.ExplorerPatcher",
+    "Flameshot.Flameshot",
+    "Klocman.BulkCrapUninstaller",
+    "CrystalRich.LockHunter",
+    "kingToolbox.WindTerm",
+    "File-New-Project.EarTrumpet"
+  ],
   "Categories": {
     "Браузеры": [
       {"Name": "Google Chrome", "Id": "Google.Chrome", "Site": "google.com/chrome", "Description": "Самый популярный браузер"},
