@@ -10,7 +10,11 @@
 #     вроде «Application Data») создаются заново - уже со ссылкой на новое место;
 #   * в реестре меняется ProfileList\<SID>\ProfileImagePath; копия ключа ложится
 #     в BackupFolder, откат - из «Истории»;
-#   * старая папка на C: не удаляется, пока пользователь не проверит новую.
+#   * старая папка на C: не удаляется, пока пользователь не проверит новую: она
+#     переименовывается в «Имя.old», а на её месте остаётся ссылка на новую папку.
+#     Ссылка нужна программам, которые помнят путь C:\Users\Имя целиком (ярлыки, автозагрузка, PATH);
+#   * ярлыки приложений Магазина (AppData\Local\Microsoft\WindowsApps\*.exe) robocopy
+#     копировать не умеет (ошибка 1920) - их переносим сами.
 # Все функции, кроме чистых (Select-BestProfileDrive, Get-DriveVerdict,
 # ConvertTo-BookmarksHtml, Get-UniquePath), рассчитаны на фоновый поток.
 
@@ -46,10 +50,11 @@ function Save-ProfileState {
 }
 
 function Add-ProfileMoveRecord {
-    param([string]$Sid, [string]$Old, [string]$New)
+    # Old - где лежит старая копия, Link - исходный путь профиля (там ссылка на новое место).
+    param([string]$Sid, [string]$Old, [string]$New, [string]$Link = '')
     $s = Get-ProfileState
     $list = @($s.Moves | Where-Object { [string]$_.Sid -ne $Sid })
-    $list += [pscustomobject]@{ Sid = $Sid; Old = $Old; New = $New; Time = (Get-Date).ToString('s') }
+    $list += [pscustomobject]@{ Sid = $Sid; Old = $Old; New = $New; Link = $Link; Time = (Get-Date).ToString('s') }
     $s.Moves = $list
     Save-ProfileState $s
 }
@@ -207,9 +212,32 @@ function Get-FolderBytes {
     return $sum
 }
 
+function Clear-LostProfileRecord {
+    # Запись о профиле есть, а папки нет (её удалили вручную). CreateProfile в этом случае отвечает
+    # «профиль уже есть» и папку не создаёт. Сохраняем запись в копию и убираем.
+    param([string]$Sid, [string]$ListKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')
+    $key = $ListKey + '\' + $Sid
+    if (-not (Test-Path -LiteralPath $key)) { return }
+    $path = [System.Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty -LiteralPath $key -ErrorAction Stop).ProfileImagePath)
+    if ($path) {
+        if (Test-Path -LiteralPath $path) { return }
+        # Диск просто не подключён - файлы могут быть целы.
+        if ($path -notmatch '^[A-Za-z]:\\' -or -not (Test-Path -LiteralPath $path.Substring(0, 3))) { throw ('Папка пользователя на недоступном диске: ' + $path) }
+    }
+    $p = Get-CimInstance Win32_UserProfile -Filter ("SID='" + $Sid + "'") -ErrorAction Stop
+    if ($p -and $p.Loaded) { throw 'Пользователь сейчас в системе - пусть выйдет из учётной записи' }
+    $bk = Join-Path $BackupFolder ('profile-lost-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Path $bk -Force -ErrorAction Stop | Out-Null
+    $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('export "' + $key.Replace(':\', '\') + '" "' + (Join-Path $bk 'ProfileList.reg') + '" /y') -TimeoutSec 60 -Quiet
+    if ($r.Code -ne 0) { throw 'Не удалось сохранить копию записи о профиле' }
+    Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction Stop
+    Write-Log ('Папки ' + $path + ' нет, а запись о ней была - убрали запись, создаём папку заново') 'warn'
+}
+
 function New-UserProfileNow {
     # Создаёт профиль сразу (обычно Windows делает это при первом входе).
     param([string]$Sid, [string]$Name)
+    Clear-LostProfileRecord -Sid $Sid
     if (-not ('PotatoPC.UserEnv' -as [type])) {
         Add-Type -Namespace 'PotatoPC' -Name 'UserEnv' -MemberDefinition '[DllImport("userenv.dll", CharSet = CharSet.Unicode)] public static extern int CreateProfile(string pszUserSid, string pszUserName, System.Text.StringBuilder pszProfilePath, uint cchProfilePath);'
     }
@@ -286,6 +314,130 @@ function Remove-FolderSafe {
     return -not (Test-Path -LiteralPath $Path)
 }
 
+function Initialize-ProfileReparse {
+    # Чтение и запись точек повторной обработки. Текст внутри функции: она целиком уходит в скрипт загрузки.
+    if ('PotatoReparse' -as [type]) { return }
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class PotatoReparse {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint mode, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inLen, byte[] outBuf, int outLen, out int ret, IntPtr ov);
+    const uint Flags = 0x02200000; // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+    static string Long(string p) { return p.StartsWith(@"\\") ? p : @"\\?\" + p; }
+    public static byte[] Read(string path) {
+        using (SafeFileHandle h = CreateFileW(Long(path), 0, 7, IntPtr.Zero, 3, Flags, IntPtr.Zero)) {
+            if (h.IsInvalid) throw new Win32Exception();
+            byte[] buf = new byte[16384]; int n;
+            if (!DeviceIoControl(h, 0x900A8, null, 0, buf, buf.Length, out n, IntPtr.Zero)) throw new Win32Exception();
+            Array.Resize(ref buf, n);
+            return buf;
+        }
+    }
+    // 0 - обычный файл или прочитать не удалось.
+    public static uint Tag(string path) { try { return BitConverter.ToUInt32(Read(path), 0); } catch (Win32Exception) { return 0; } }
+    public static void Copy(string src, string dst) {
+        byte[] data = Read(src); int n;
+        using (SafeFileHandle h = CreateFileW(Long(dst), 0x40000000, 0, IntPtr.Zero, 2, Flags, IntPtr.Zero)) {
+            if (h.IsInvalid) throw new Win32Exception();
+            if (!DeviceIoControl(h, 0x900A4, data, data.Length, null, 0, out n, IntPtr.Zero)) throw new Win32Exception();
+        }
+    }
+}
+'@
+}
+
+function Copy-ProfileAliases {
+    # Ярлыки приложений Магазина (winget.exe, python.exe...): пустые файлы с особой меткой.
+    # Это удобство, а не данные: если какой-то не скопировался, перенос не отменяем.
+    param([string]$Src, [string]$Dst)
+    $rel = 'AppData\Local\Microsoft\WindowsApps'
+    $from = Join-Path $Src $rel
+    if (-not (Test-Path -LiteralPath $from)) { return 0 }
+    Initialize-ProfileReparse
+    $to = Join-Path $Dst $rel
+    New-Item -ItemType Directory -Path $to -Force -ErrorAction Stop | Out-Null
+    $dirs = @($from) + @(Get-ChildItem -LiteralPath $from -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 } | ForEach-Object { $_.FullName })
+    $n = 0; $bad = 0
+    foreach ($d in $dirs) {
+        $td = $to + $d.Substring($from.Length)
+        if (-not (Test-Path -LiteralPath $td)) { New-Item -ItemType Directory -Path $td -Force -ErrorAction SilentlyContinue | Out-Null }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue)) {
+            try {
+                if ([PotatoReparse]::Tag($f.FullName) -ne 0) { [PotatoReparse]::Copy($f.FullName, (Join-Path $td $f.Name)) }
+                else { [System.IO.File]::Copy($f.FullName, (Join-Path $td $f.Name), $true) }
+                $n++
+            } catch { $bad++ }
+        }
+    }
+    if ($bad) { Write-Log ('Ярлыки приложений Магазина: не перенеслось ' + $bad + ' - Windows создаст их при обновлении приложений') 'warn' }
+    return $n
+}
+
+function Test-ProfileSpecialFile {
+    # Файл не хранит данных: метка приложения Магазина или сокет программы. Копировать нечего.
+    param([string]$Path)
+    try { Initialize-ProfileReparse } catch { return $false }
+    return ([PotatoReparse]::Tag($Path) -in @([uint32]2147483675, [uint32]2147483683))   # 0x8000001B, 0x80000023
+}
+
+function New-FolderLink {
+    # Точка соединения Link -> Target. $true, если получилось.
+    param([string]$Link, [string]$Target)
+    $mk = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -Arguments ('/d /c mklink /J "' + $Link + '" "' + $Target + '"') -TimeoutSec 30 -Quiet -NoCancel
+    if (Test-Path -LiteralPath $Link) { return $true }
+    Write-Log ('Ссылка не создана: ' + $Link + ' - ' + $mk.Output.Trim()) 'warn'
+    return $false
+}
+
+function Test-FolderLink {
+    param([string]$Path)
+    try { return (([System.IO.File]::GetAttributes($Path) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) } catch { return $false }
+}
+
+function Switch-OldProfileToLink {
+    # Старая папка -> «Имя.old», на её месте ссылка на новую. Возвращает путь старой копии.
+    # Если папку что-то держит, оставляем как есть: ссылка появится при удалении старой копии.
+    param([string]$Old, [string]$New)
+    $kept = Get-UniquePath -Path ($Old + '.old')
+    try { [System.IO.Directory]::Move($Old, $kept) }
+    catch { Write-Log ('Старая папка занята, пока оставили её на месте: ' + $_.Exception.Message) 'warn'; return $Old }
+    if (New-FolderLink -Link $Old -Target $New) { return $kept }
+    try { [System.IO.Directory]::Move($kept, $Old); return $Old } catch { return $kept }
+}
+
+function Undo-ProfileMove {
+    # Перед откатом записи в реестре: убираем ссылку и возвращаем старую папку на место.
+    # $false - возвращаться некуда, реестр трогать нельзя.
+    param([string]$File)
+    try { $m = Get-Content -LiteralPath $File -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch { Write-Log ('Сведения о переносе не прочитаны: ' + $_.Exception.Message) 'err'; return $false }
+    $old = [string]$m.Old; $kept = [string]$m.Kept
+    if (-not (Test-Path -LiteralPath $kept) -or (Test-FolderLink $kept)) { Write-Log ('Старой копии уже нет, вернуть профиль некуда: ' + $kept) 'err'; return $false }
+    if ($kept -ine $old) {
+        $linked = Test-FolderLink $old
+        if (-not $linked -and (Test-Path -LiteralPath $old)) { Write-Log ('На старом месте лежит другая папка: ' + $old) 'err'; return $false }
+        try {
+            # Не рекурсивно: удаляется только сама ссылка.
+            if ($linked) { [System.IO.Directory]::Delete($old, $false) }
+            [System.IO.Directory]::Move($kept, $old)
+        } catch {
+            Write-Log ('Старая папка не вернулась на место: ' + $_.Exception.Message) 'err'
+            if ($linked -and -not (Test-Path -LiteralPath $old)) { [void](New-FolderLink -Link $old -Target ([string]$m.New)) }
+            return $false
+        }
+    }
+    $s = Get-ProfileState
+    $s.Moves = @($s.Moves | Where-Object { [string]$_.Sid -ne [string]$m.Sid })
+    Save-ProfileState $s
+    Write-Log ('Профиль снова в ' + $old + '. Файлы, созданные после переноса, остались в ' + [string]$m.New) 'warn'
+    return $true
+}
+
 function Get-RobocopyErrors {
     # Файлы, которые robocopy не смог скопировать: @{ Code; Path }. Строки вида
     # «2026/12/03 14:14:14 ERROR 32 (0x00000020) Copying File C:\...» печатаются и с /NFL.
@@ -351,10 +503,10 @@ function Move-UserProfile {
       Фон. Переносит профиль пользователя на диск $Drive (буква). Пользователь
       не должен быть в системе. Возвращает @{ Ok; Message; Old; New; Backup }.
     #>
-    param([Parameter(Mandatory)][string]$Sid, [Parameter(Mandatory)][string]$Drive)
-    $res = @{ Ok = $false; Message = ''; Old = ''; New = ''; Backup = '' }
+    param([Parameter(Mandatory)][string]$Sid, [Parameter(Mandatory)][string]$Drive, [string]$ListKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')
+    $res = @{ Ok = $false; Message = ''; Old = ''; New = ''; Kept = ''; Backup = '' }
     $Drive = $Drive.TrimEnd(':', '\').ToUpperInvariant()
-    $keyPath = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid
+    $keyPath = $ListKey + '\' + $Sid
     try {
         $old = [System.Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty -LiteralPath $keyPath -Name 'ProfileImagePath' -ErrorAction Stop).ProfileImagePath).TrimEnd('\')
     } catch { $res.Message = 'У пользователя ещё нет папки профиля'; return $res }
@@ -363,7 +515,7 @@ function Move-UserProfile {
     if ($old -match '^([A-Za-z]):' -and $Matches[1].ToUpperInvariant() -eq $Drive) { $res.Message = 'Файлы уже на диске ' + $Drive + ':'; return $res }
     try {
         $p = Get-CimInstance Win32_UserProfile -Filter ("SID='" + $Sid + "'") -ErrorAction Stop
-        if ($p -and $p.Loaded) { $res.Message = 'Пользователь сейчас в системе - пусть выйдет из учётной записи (Пуск → значок пользователя → Выход)'; return $res }
+        if ($p -and $p.Loaded) { $res.Message = 'Пользователь сейчас в системе - пусть выйдет из учётной записи (Пуск → значок пользователя → Выход) или перезагрузите компьютер'; return $res }
     } catch {}
     $parent = $Drive + ':\Users'
     $dst = Get-UniquePath -Path (Join-Path $parent (Split-Path $old -Leaf))
@@ -380,7 +532,7 @@ function Move-UserProfile {
     $bk = Join-Path $BackupFolder ('profile-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     try {
         New-Item -ItemType Directory -Path $bk -Force -ErrorAction Stop | Out-Null
-        $native = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid
+        $native = $keyPath.Replace(':\', '\')
         $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('export "' + $native + '" "' + (Join-Path $bk 'ProfileList.reg') + '" /y') -TimeoutSec 60 -Quiet
         if ($r.Code -ne 0) { throw 'reg export' }
         $res.Backup = $bk
@@ -390,15 +542,18 @@ function Move-UserProfile {
     Write-Log ('Переносим ' + $old + ' → ' + $dst + ' (' + (Format-Size $need) + ')')
     Set-JobProgress -1 ('Копируем файлы на диск ' + $Drive + ':…')
     $rc = Join-Path $env:WINDIR 'System32\robocopy.exe'
-    $mkArgs = { param($s) '"' + $s + '" "' + $dst + '" /E /COPY:DATSO /DCOPY:DAT /B /XJD /SL /R:1 /W:1 /NP /NFL /NDL /NJH /MT:8 /XD "' + (Join-Path $s 'AppData\Local\Temp') + '"' }
+    $mkArgs = { param($s) '"' + $s + '" "' + $dst + '" /E /COPY:DATSO /DCOPY:DAT /B /XJD /SL /R:1 /W:1 /NP /NFL /NDL /NJH /MT:8 /XD "' + (Join-Path $s 'AppData\Local\Temp') + '" "' + (Join-Path $s 'AppData\Local\Microsoft\WindowsApps') + '"' }
     $r = Invoke-ProcessLive -FilePath $rc -Arguments (& $mkArgs $old) -TimeoutSec 21600 -Quiet
     $errs = @(Get-RobocopyErrors $r.Output)
     $snapRoot = ''
-    if (-not $r.Cancelled -and -not $r.TimedOut -and $r.Code -ge 8 -and $old -match '^[A-Za-z]:\\') {
+    # Файлы без данных (метки приложений, сокеты) robocopy считает ошибкой, но терять там нечего.
+    $special = @($errs | Where-Object { Test-ProfileSpecialFile $_.Path })
+    $real = @($errs | Where-Object { $special -notcontains $_ })
+    if (-not $r.Cancelled -and -not $r.TimedOut -and $r.Code -ge 8 -and ($real.Count -gt 0 -or $errs.Count -eq 0) -and $old -match '^[A-Za-z]:\\') {
         # После выхода пользователя Windows нередко держит открытыми его реестр (NTUSER.DAT,
         # UsrClass.dat) и пару служебных файлов. Обычное копирование их не берёт - добираем
         # из теневой копии диска. Уже скопированное robocopy пропустит.
-        Write-Log ('Занято файлов: ' + $errs.Count + ' - копируем их из снимка диска') 'warn'
+        Write-Log ('Занято файлов: ' + $real.Count + ' - копируем их из снимка диска') 'warn'
         Set-JobProgress -1 'Часть файлов занята Windows - берём их из снимка диска…'
         $snap = $null
         try {
@@ -409,24 +564,30 @@ function Move-UserProfile {
         } catch { Write-Log ('Снимок диска не создан: ' + $_.Exception.Message) 'warn' }
         finally { Remove-VolumeSnapshot $snap }
     }
-    $bad = @($errs | Where-Object { -not (Test-ProfileFileIgnorable $_.Path) })
+    # Пути из снимка приводим к обычным, чтобы проверять и показывать их одинаково.
+    foreach ($e in $errs) { if ($snapRoot -and ([string]$e.Path).StartsWith($snapRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $e.Path = $old.Substring(0, 2) + ([string]$e.Path).Substring($snapRoot.Length) } }
+    $bad = @($errs | Where-Object { -not (Test-ProfileFileIgnorable $_.Path) -and -not (Test-ProfileSpecialFile $_.Path) })
     $copyFailed = $r.Cancelled -or $r.TimedOut -or $r.Code -lt 0 -or ($r.Code -ge 8 -and ($bad.Count -gt 0 -or $errs.Count -eq 0))
     if ($copyFailed -or -not (Test-Path -LiteralPath (Join-Path $dst 'NTUSER.DAT'))) {
         Write-Log ('robocopy: код ' + $r.Code) 'warn'
         $show = if ($bad.Count) { $bad } else { $errs }
         foreach ($e in @($show | Select-Object -First 15)) {
-            $p = [string]$e.Path
-            if ($snapRoot -and $p.StartsWith($snapRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $p = $old.Substring(0, 2) + $p.Substring($snapRoot.Length) }
-            Write-Log ('   не скопирован (ошибка ' + $e.Code + '): ' + $p) 'warn'
+            Write-Log ('   не скопирован (ошибка ' + $e.Code + '): ' + $e.Path) 'warn'
         }
         if ($show.Count -gt 15) { Write-Log ('   …и ещё ' + ($show.Count - 15)) 'warn' }
         if (-not $show.Count) { foreach ($l in @(($r.Output -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 6)) { Write-Log ('   ' + $l.Trim()) 'warn' } }
         [void](Remove-FolderSafe $dst)
-        $res.Message = if ($r.Cancelled) { 'Перенос остановлен - всё осталось как было' } else { 'Не все файлы скопировались - перенос отменён, всё осталось как было' }
+        # 358-404 - ошибки «облачных» файлов: на компьютере их нет, есть только значок.
+        $cloud = @($bad | Where-Object { $_.Code -ge 358 -and $_.Code -le 404 })
+        $res.Message = if ($r.Cancelled) { 'Перенос остановлен - всё осталось как было' }
+                       elseif ($cloud.Count) { 'Часть файлов OneDrive есть только в облаке, скопировать их нельзя. Щёлкните папку OneDrive правой кнопкой → «Всегда сохранять на этом устройстве», дождитесь загрузки и повторите. Пока всё осталось как было' }
+                       elseif ($bad.Count) { 'Не скопировалось файлов: ' + $bad.Count + ', например ' + $bad[0].Path + ' (ошибка ' + $bad[0].Code + '). Перенос отменён, всё осталось как было' }
+                       else { 'Не все файлы скопировались - перенос отменён, всё осталось как было' }
         return $res
     }
-    if ($errs.Count) { Write-Log ('Не скопирован кэш и временные файлы (' + $errs.Count + ') - это не страшно') 'warn' }
+    if ($errs.Count) { Write-Log ('Не скопированы кэш и временные файлы (' + $errs.Count + ') - это не страшно') 'warn' }
     Set-JobProgress -1 'Восстанавливаем ссылки и права…'
+    try { [void](Copy-ProfileAliases -Src $old -Dst $dst) } catch { Write-Log ('Ярлыки приложений Магазина не перенеслись: ' + $_.Exception.Message) 'warn' }
     [void](Copy-ProfileJunctions -Src $old -Dst $dst)
     Set-ProfileRootAcl -Path $dst -Sid $Sid
     New-Item -ItemType Directory -Path (Join-Path $dst 'AppData\Local\Temp') -Force -ErrorAction SilentlyContinue | Out-Null
@@ -439,10 +600,14 @@ function Move-UserProfile {
     try {
         Set-ItemProperty -LiteralPath $keyPath -Name 'ProfileImagePath' -Value $dst -Type ExpandString -ErrorAction Stop
     } catch { [void](Remove-FolderSafe $dst); $res.Message = 'Не удалось переключить профиль: ' + $_.Exception.Message; return $res }
-    Add-ProfileMoveRecord -Sid $Sid -Old $old -New $dst
+    $kept = Switch-OldProfileToLink -Old $old -New $dst
+    $res.Kept = $kept
+    try { [System.IO.File]::WriteAllText((Join-Path $bk 'profile.json'), (@{ Sid = $Sid; Old = $old; Kept = $kept; New = $dst } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($true))) }
+    catch { Write-Log ('Не записаны сведения для отката: ' + $_.Exception.Message) 'warn' }
+    Add-ProfileMoveRecord -Sid $Sid -Old $kept -New $dst -Link $old
     $res.Ok = $true
     $res.Message = 'Файлы перенесены: ' + $dst
-    Write-Log ('Профиль перенесён: ' + $dst + '. Старая папка ' + $old + ' пока осталась') 'ok'
+    Write-Log ('Профиль перенесён: ' + $dst + '. Старая копия пока осталась: ' + $kept) 'ok'
     Add-History -Kind 'users' -Name ('Файлы пользователя перенесены на ' + $Drive + ': (' + (Split-Path $old -Leaf) + ')') -Detail ($old + ' → ' + $dst) -Ref $bk
     return $res
 }
@@ -504,7 +669,7 @@ function Register-ProfileMoveAtBoot {
     $act = New-ScheduledTaskAction -Execute $ps -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $file + '"')
     $trg = New-ScheduledTaskTrigger -AtStartup
     $pri = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6) -StartWhenAvailable
+    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6) -StartWhenAvailable -Priority 4   # обычный 7 - фоновый, диск почти не отдаёт
     Register-ScheduledTask -TaskName $task -TaskPath '\PotatoPC\' -Action $act -Trigger $trg -Principal $pri -Settings $set -Force -ErrorAction Stop | Out-Null
     try { Set-LoginHold } catch { $why = $_.Exception.Message; Unregister-ProfileMoveAtBoot -Sid $Sid; throw ('не удалось задержать вход в Windows: ' + $why) }
     Write-Log ('Перенос файлов запланирован на следующую перезагрузку (диск ' + $Drive + ':)') 'ok'
@@ -522,6 +687,7 @@ function New-ProfileMoveBootScript {
     $fns = @('Write-Log', 'Set-JobProgress', 'Test-JobCancel', 'Add-History', 'Format-Size', 'Stop-ProcessTree', 'Invoke-ProcessLive',
              'Get-ProfileStatePath', 'Get-ProfileState', 'Save-ProfileState', 'Add-ProfileMoveRecord', 'Get-UniquePath',
              'Get-FolderBytes', 'Get-RobocopyErrors', 'Test-ProfileFileIgnorable', 'New-VolumeSnapshot', 'Remove-VolumeSnapshot', 'Copy-ProfileJunctions', 'Set-ProfileRootAcl', 'Remove-FolderSafe', 'Move-UserProfile',
+             'Initialize-ProfileReparse', 'Copy-ProfileAliases', 'Test-ProfileSpecialFile', 'New-FolderLink', 'Switch-OldProfileToLink',
              'Get-ProfileMoveFolder', 'Get-LoginHoldFile', 'Clear-LoginHold', 'Get-PendingProfileMoves')
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine('# PotatoPC: перенос профиля при загрузке Windows. Удаляется сам после запуска.')
@@ -588,11 +754,18 @@ function Remove-OldProfileCopy {
     $map = Get-ProfileListMap
     foreach ($v in $map.Values) { if ($v.TrimEnd('\') -ieq $p) { Write-Log ('Это действующий профиль - не удаляем: ' + $p) 'err'; return $false } }
     if ($p -notmatch '^[A-Za-z]:\\Users\\[^\\]+$') { Write-Log ('Не похоже на папку профиля - не удаляем: ' + $p) 'err'; return $false }
+    if (Test-FolderLink $p) { Write-Log ('Это ссылка на новую папку, а не старая копия - не удаляем: ' + $p) 'err'; return $false }
     Write-Log ('Удаляем старую копию: ' + $p)
     $ok = Remove-FolderSafe $p
     if ($ok) {
         Write-Log 'Старая копия удалена' 'ok'
         $s = Get-ProfileState
+        foreach ($m in @($s.Moves | Where-Object { [string]$_.Old -ieq $p })) {
+            # Старый путь помнят ярлыки и автозагрузка - оставляем на нём ссылку на новую папку.
+            $link = if ($m.Link) { [string]$m.Link } else { $p }
+            $new = [string]$map[[string]$m.Sid]
+            if ($new -and $new -ine $link -and (Test-Path -LiteralPath $new) -and -not (Test-Path -LiteralPath $link)) { [void](New-FolderLink -Link $link -Target $new) }
+        }
         $s.Moves = @($s.Moves | Where-Object { [string]$_.Old -ine $p })
         Save-ProfileState $s
         Add-History -Kind 'users' -Name ('Удалена старая копия файлов: ' + $p)

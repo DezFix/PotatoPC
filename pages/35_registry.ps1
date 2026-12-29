@@ -397,6 +397,9 @@ function Restore-RegistryBackup {
     param([string]$Folder)
     if (-not (Test-Path -LiteralPath $Folder)) { Write-Log ('Папка копии не найдена: ' + $Folder) 'err'; return $false }
     $ok = $true
+    # Перенос профиля: сначала старая папка на место, иначе запись в реестре поведёт в никуда.
+    $pj = Join-Path $Folder 'profile.json'
+    if ((Test-Path -LiteralPath $pj) -and -not (Undo-ProfileMove -File $pj)) { Write-Log 'Откат не выполнен, реестр не менялся' 'warn'; return $false }
     foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Filter '*.reg' -ErrorAction SilentlyContinue | Sort-Object Name)) {
         $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('import "' + $f.FullName + '"') -TimeoutSec 60 -NoCancel -Quiet
         if ($r.Code -eq 0) { Write-Log ('Восстановлено: ' + $f.Name) } else { $ok = $false; Write-Log ('Не восстановлено: ' + $f.Name) 'warn' }

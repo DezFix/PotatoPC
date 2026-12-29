@@ -344,7 +344,7 @@ function Show-ProfileMoveResults {
         # Задачи уже нет, а сообщение перед входом осталось - убираем.
         if ((Get-PendingProfileMoves).Count -eq 0) { [void](Clear-LoginHold) }
         foreach ($r in @(Read-ProfileMoveResults)) {
-            if ($r.Ok) { Write-Log ('Перенос при загрузке выполнен: ' + $r.New) 'ok'; Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + 'Старая папка ' + $r.Old + ' пока осталась. Когда убедитесь, что всё на месте, удалите её на вкладке «Пользователи» в меню «⋯».') }
+            if ($r.Ok) { Write-Log ('Перенос при загрузке выполнен: ' + $r.New) 'ok'; Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + 'Старая копия пока осталась: ' + $(if ($r.Kept) { $r.Kept } else { $r.Old }) + '. Когда убедитесь, что всё на месте, удалите её на вкладке «Пользователи» в меню «⋯».') }
             else { Write-Log ('Перенос при загрузке не выполнен: ' + $r.Message) 'warn'; Show-Info ('Перенос файлов при загрузке не выполнен.' + "`n`n" + $r.Message + "`n`nНичего не пропало - всё осталось на старом месте.") -Icon 'Warning' }
         }
     } catch {}
@@ -828,7 +828,7 @@ function Start-ProtectUser {
     } -OnDone {
         param($r, $e)
         if ($r -and $r.Ok) {
-            Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + $(if ($r.Old) { 'Старая папка ' + $r.Old + ' пока осталась. Когда убедитесь, что всё на месте, удалите её в меню «⋯».' } else { '' }))
+            Show-Info ('Готово: файлы теперь на ' + $r.New + "`n`n" + $(if ($r.Old) { 'Старая копия пока осталась: ' + $(if ($r.Kept) { $r.Kept } else { $r.Old }) + '. Когда убедитесь, что всё на месте, удалите её в меню «⋯».' } else { '' }))
         } elseif (-not $r) {
             Show-Info ('Перенос не выполнен.' + "`n`n" + [string]$e) -Icon 'Warning'
         } else {

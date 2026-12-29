@@ -179,6 +179,35 @@ Describe 'Файлы пользователей на другом диске' {
             (Get-ItemProperty -LiteralPath $regKey).legalnoticecaption | Should -Be 'Новое'
         } finally { Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction SilentlyContinue }
     }
+    It 'в скрипт переноса при загрузке попали все функции, которые он вызывает' {
+        $txt = New-ProfileMoveBootScript -Sid 'S-1-5-21-1-2-3-1001' -Drive 'D' -Dir $TestDrive
+        $t = $null; $e = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($txt, [ref]$t, [ref]$e)
+        $have = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        $ours = @()
+        foreach ($f in @(Get-ChildItem -LiteralPath $CoreDir -Filter '*.ps1')) {
+            $a = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            $ours += @($a.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        }
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Select-Object -Unique)
+        (@($calls | Where-Object { $ours -contains $_ -and $have -notcontains $_ }) -join ', ') | Should -Be ''
+    }
+    It 'старая папка профиля становится копией .old, на её месте ссылка; откат возвращает всё назад' {
+        Mock Get-ProfileStatePath { Join-Path $TestDrive 'profiles.json' }
+        $old = Join-Path $TestDrive 'Users\Имя'; $new = Join-Path $TestDrive 'D\Имя'
+        New-Item -ItemType Directory -Path $old, $new -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $old 'a.txt'), 'старый'); [System.IO.File]::WriteAllText((Join-Path $new 'a.txt'), 'новый')
+        $kept = Switch-OldProfileToLink -Old $old -New $new
+        $kept | Should -Be ($old + '.old')
+        Test-FolderLink $old | Should -Be $true
+        [System.IO.File]::ReadAllText((Join-Path $old 'a.txt')) | Should -Be 'новый'
+        $file = Join-Path $TestDrive 'profile.json'
+        [System.IO.File]::WriteAllText($file, (@{ Sid = 'S-1'; Old = $old; Kept = $kept; New = $new } | ConvertTo-Json))
+        Undo-ProfileMove -File $file | Should -Be $true
+        Test-FolderLink $old | Should -Be $false
+        [System.IO.File]::ReadAllText((Join-Path $old 'a.txt')) | Should -Be 'старый'
+        [System.IO.File]::ReadAllText((Join-Path $new 'a.txt')) | Should -Be 'новый'
+    }
     It 'движок не опирается на переменные $script: (в фоновом потоке их нет)' {
         $txt = Get-Content -LiteralPath (Join-Path $CoreDir 'Profiles.ps1') -Raw -Encoding UTF8
         $txt | Should -Not -Match '\$script:'
