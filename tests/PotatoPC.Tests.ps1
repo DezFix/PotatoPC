@@ -11,6 +11,7 @@ BeforeAll {
     . (Join-Path $CoreDir 'Config.ps1')
     . (Join-Path $CoreDir 'Runtime.ps1')
     . (Join-Path $CoreDir 'Plugins.ps1')
+    . (Join-Path $CoreDir 'Locks.ps1')
     . (Join-Path $CoreDir 'Winget.ps1')
     . (Join-Path $CoreDir 'GitHub.ps1')
     . (Join-Path $CoreDir 'Workshop.ps1')
@@ -244,6 +245,42 @@ Describe 'Очистка' {
         $docs = Join-Path $env:USERPROFILE 'Documents'
         Test-CleanProtectedPath -Path (Join-Path $docs 'x.log') | Should -BeTrue
         Measure-CleanPaths -Resolved @(($docs + '|*.log')) | Should -Be 0
+    }
+}
+
+Describe 'Открытые программы, WMI, Discord и одинаковые файлы' {
+    BeforeAll {
+        . (Join-Path $Root 'pages\30_clean.ps1')
+        . (Join-Path $Root 'pages\35_registry.ps1')
+    }
+    It 'rules.json: папка встроенного браузера не чистится целиком - там вход в аккаунт' {
+        $j = Get-Content -LiteralPath (Join-Path $Root 'cleaner\rules.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $bad = foreach ($g in $j.Groups) { foreach ($i in $g.Items) { foreach ($p in @($i.Paths)) { if ($p -match '(?i)/(webcache[^/]*|BrowserCache|Spotify/Browser)$') { $p } } } }
+        $bad | Should -BeNullOrEmpty
+    }
+    It 'общие папки не считаются папкой программы' {
+        foreach ($d in @('C:\', $env:ProgramFiles, $env:LOCALAPPDATA, $env:APPDATA, (Split-Path $env:USERPROFILE -Parent), (Join-Path $env:WINDIR 'System32'))) { Test-ProgramFolder $d | Should -BeFalse }
+        Test-ProgramFolder (Join-Path $env:ProgramFiles 'VideoLAN\VLC') | Should -BeTrue
+    }
+    It 'Discord: заводской файл, дополнение и чужой код' {
+        Get-DiscordState "module.exports = require('./core.asar');" | Should -Be 'clean'
+        Get-DiscordState "require('C:/x/betterdiscord.asar');module.exports = require('./core.asar');" | Should -Be 'mod'
+        Get-DiscordState "module.exports = require('./core.asar');fetch('https://discord.com/api/webhooks/1')" | Should -Be 'bad'
+    }
+    It 'одинаковые файлы: сравнивается содержимое, жёсткая ссылка - не копия' {
+        Initialize-PotatoDup | Should -BeTrue
+        $dd = Join-Path $TestDrive 'dup'
+        New-Item -ItemType Directory -Path (Join-Path $dd 's') -Force | Out-Null
+        $bytes = New-Object byte[] 2MB
+        (New-Object Random 1).NextBytes($bytes)
+        [System.IO.File]::WriteAllBytes((Join-Path $dd '1.bin'), $bytes)
+        [System.IO.File]::WriteAllBytes((Join-Path $dd 's\2.bin'), $bytes)
+        New-Item -ItemType HardLink -Path (Join-Path $dd 'hard.bin') -Value (Join-Path $dd '1.bin') | Out-Null
+        $bytes[1000000] = $bytes[1000000] -bxor 1
+        [System.IO.File]::WriteAllBytes((Join-Path $dd 'other.bin'), $bytes)
+        $found = [PotatoDup]::Scan(@($dd), 1MB)
+        $found.Count | Should -Be 1
+        $found[0].Files.Count | Should -Be 2
     }
 }
 

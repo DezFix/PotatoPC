@@ -125,6 +125,9 @@
             "${LOCALAPPDATA}/Google/Chrome/User Data/Profile */Cache/Cache_Data",
             "${LOCALAPPDATA}/Google/Chrome/User Data/GrShaderCache",
             "${LOCALAPPDATA}/Google/Chrome/User Data/ShaderCache"
+          ],
+          "Procs": [
+            "chrome"
           ]
         },
         {
@@ -138,6 +141,9 @@
             "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/Profile */Cache/Cache_Data",
             "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/GrShaderCache",
             "${LOCALAPPDATA}/Yandex/YandexBrowser/User Data/ShaderCache"
+          ],
+          "Procs": [
+            "browser"
           ]
         },
         {
@@ -150,6 +156,9 @@
             "${LOCALAPPDATA}/Microsoft/Edge/User Data/Profile */Cache/Cache_Data",
             "${LOCALAPPDATA}/Microsoft/Edge/User Data/GrShaderCache",
             "${LOCALAPPDATA}/Microsoft/Edge/User Data/ShaderCache"
+          ],
+          "Procs": [
+            "msedge"
           ]
         },
         {
@@ -160,6 +169,9 @@
             "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/Default/Code Cache",
             "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/Default/GPUCache",
             "${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data/GrShaderCache"
+          ],
+          "Procs": [
+            "brave"
           ]
         },
         {
@@ -169,6 +181,9 @@
             "${APPDATA}/Opera Software/Opera Stable/Cache/Cache_Data",
             "${APPDATA}/Opera Software/Opera Stable/Code Cache",
             "${APPDATA}/Opera Software/Opera Stable/GPUCache"
+          ],
+          "Procs": [
+            "opera"
           ]
         },
         {
@@ -178,6 +193,9 @@
             "${APPDATA}/Opera Software/Opera GX Stable/Cache/Cache_Data",
             "${APPDATA}/Opera Software/Opera GX Stable/Code Cache",
             "${APPDATA}/Opera Software/Opera GX Stable/GPUCache"
+          ],
+          "Procs": [
+            "opera"
           ]
         },
         {
@@ -187,6 +205,9 @@
             "${LOCALAPPDATA}/Vivaldi/User Data/Default/Cache/Cache_Data",
             "${LOCALAPPDATA}/Vivaldi/User Data/Default/Code Cache",
             "${LOCALAPPDATA}/Vivaldi/User Data/Default/GPUCache"
+          ],
+          "Procs": [
+            "vivaldi"
           ]
         },
         {
@@ -195,6 +216,9 @@
           "Paths": [
             "${LOCALAPPDATA}/Mozilla/Firefox/Profiles/*/cache2",
             "${LOCALAPPDATA}/Mozilla/Firefox/Profiles/*/shader-cache"
+          ],
+          "Procs": [
+            "firefox"
           ]
         },
         {
@@ -202,6 +226,9 @@
           "Desc": "Кэш профилей.",
           "Paths": [
             "${LOCALAPPDATA}/LibreWolf/Profiles/*/cache2"
+          ],
+          "Procs": [
+            "librewolf"
           ]
         }
       ]
@@ -219,25 +246,50 @@
             "${PROGRAMFILES_X86}/Steam/appcache/httpcache",
             "${PROGRAMFILES}/Steam/logs",
             "${PROGRAMFILES}/Steam/dumps"
+          ],
+          "Procs": [
+            "steam",
+            "steamwebhelper"
           ]
         },
         {
           "Name": "Epic — логи и кэш",
-          "Desc": "Логи и веб-кэш лаунчера.",
+          "Desc": "Логи и веб-кэш лаунчера. Вход в аккаунт цел.",
           "Paths": [
             "${LOCALAPPDATA}/EpicGamesLauncher/Saved/Logs",
-            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache",
-            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache_4430",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/Cache",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/Code Cache",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/GPUCache",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/*/Cache",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/*/Code Cache",
+            "${LOCALAPPDATA}/EpicGamesLauncher/Saved/webcache*/*/GPUCache",
             "${LOCALAPPDATA}/EpicGamesLauncher/Intermediate"
+          ],
+          "Procs": [
+            "EpicGamesLauncher",
+            "EpicWebHelper"
           ]
         },
         {
           "Name": "GOG — кэш и логи",
-          "Desc": "Веб-кэш и логи Galaxy.",
+          "Desc": "Веб-кэш и логи Galaxy. Вход цел.",
           "Paths": [
-            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/Cache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/Code Cache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/GPUCache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/*/Cache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/*/Code Cache",
+            "${LOCALAPPDATA}/GOG.com/Galaxy/webcache/*/GPUCache",
             "${PROGRAMDATA}/GOG.com/Galaxy/logs",
-            "${PROGRAMDATA}/GOG.com/Galaxy/webcache"
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/Cache",
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/Code Cache",
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/GPUCache",
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/*/Cache",
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/*/Code Cache",
+            "${PROGRAMDATA}/GOG.com/Galaxy/webcache/*/GPUCache"
+          ],
+          "Procs": [
+            "GalaxyClient"
           ]
         },
         {
@@ -246,6 +298,10 @@
           "Paths": [
             "${LOCALAPPDATA}/Packages/Microsoft.GamingApp_8wekyb3d8bbwe/LocalCache",
             "${LOCALAPPDATA}/Packages/Microsoft.XboxApp_8wekyb3d8bbwe/LocalCache"
+          ],
+          "Procs": [
+            "XboxPcApp",
+            "XboxApp"
           ]
         },
         {
@@ -269,6 +325,10 @@
           "Paths": [
             "${LOCALAPPDATA}/Ubisoft Game Launcher/cache",
             "${LOCALAPPDATA}/Ubisoft Game Launcher/logs"
+          ],
+          "Procs": [
+            "upc",
+            "UbisoftConnect"
           ]
         },
         {
@@ -286,6 +346,9 @@
             "${LOCALAPPDATA}/Battle.net/Cache",
             "${LOCALAPPDATA}/Blizzard Entertainment/Battle.net/Logs",
             "${APPDATA}/Battle.net/Logs"
+          ],
+          "Procs": [
+            "Battle.net"
           ]
         },
         {
@@ -302,6 +365,9 @@
           "Paths": [
             "${LOCALAPPDATA}/Electronic Arts/EA Desktop/Logs",
             "${LOCALAPPDATA}/Electronic Arts/EA Desktop/IGOCache"
+          ],
+          "Procs": [
+            "EADesktop"
           ]
         },
         {
@@ -320,14 +386,25 @@
           "Paths": [
             "${APPDATA}/itch/Cache/Cache_Data",
             "${APPDATA}/itch/logs"
+          ],
+          "Procs": [
+            "itch"
           ]
         },
         {
           "Name": "Overwolf — кэш",
-          "Desc": "Логи и кэш браузера оверлея.",
+          "Desc": "Логи и кэш браузера оверлея. Вход цел.",
           "Paths": [
             "${LOCALAPPDATA}/Overwolf/Log",
-            "${LOCALAPPDATA}/Overwolf/BrowserCache"
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/Cache",
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/Code Cache",
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/GPUCache",
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/*/Cache",
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/*/Code Cache",
+            "${LOCALAPPDATA}/Overwolf/BrowserCache/*/GPUCache"
+          ],
+          "Procs": [
+            "Overwolf"
           ]
         }
       ]
@@ -345,6 +422,9 @@
             "${APPDATA}/discord/GPUCache",
             "${APPDATA}/discord/logs",
             "${APPDATA}/discord/Crashpad/reports"
+          ],
+          "Procs": [
+            "Discord"
           ]
         },
         {
@@ -357,13 +437,24 @@
             "${APPDATA}/Telegram Desktop|log*.txt",
             "${APPDATA}/Telegram Desktop/tdata/dumps|*.dmp",
             "${APPDATA}/Telegram Desktop/tupdates/temp"
+          ],
+          "Procs": [
+            "Telegram"
           ]
         },
         {
           "Name": "Spotify — веб-кэш",
-          "Desc": "Кэш интерфейса. Треки целы.",
+          "Desc": "Кэш интерфейса. Треки целы. Вход цел.",
           "Paths": [
-            "${LOCALAPPDATA}/Spotify/Browser"
+            "${LOCALAPPDATA}/Spotify/Browser/Cache",
+            "${LOCALAPPDATA}/Spotify/Browser/Code Cache",
+            "${LOCALAPPDATA}/Spotify/Browser/GPUCache",
+            "${LOCALAPPDATA}/Spotify/Browser/*/Cache",
+            "${LOCALAPPDATA}/Spotify/Browser/*/Code Cache",
+            "${LOCALAPPDATA}/Spotify/Browser/*/GPUCache"
+          ],
+          "Procs": [
+            "Spotify"
           ]
         },
         {
@@ -374,6 +465,9 @@
             "${APPDATA}/Microsoft/Teams/Code Cache",
             "${APPDATA}/Microsoft/Teams/GPUCache",
             "${APPDATA}/Microsoft/Teams/logs"
+          ],
+          "Procs": [
+            "Teams"
           ]
         },
         {
@@ -383,6 +477,9 @@
             "${APPDATA}/Microsoft/Skype for Desktop/Cache",
             "${APPDATA}/Microsoft/Skype for Desktop/Code Cache",
             "${APPDATA}/Microsoft/Skype for Desktop/GPUCache"
+          ],
+          "Procs": [
+            "Skype"
           ]
         },
         {
@@ -411,6 +508,9 @@
             "${APPDATA}/Code/CachedData",
             "${APPDATA}/Code/CachedExtensions",
             "${APPDATA}/Code/logs"
+          ],
+          "Procs": [
+            "Code"
           ]
         },
         {
@@ -421,6 +521,9 @@
             "${APPDATA}/Slack/Code Cache",
             "${APPDATA}/Slack/GPUCache",
             "${APPDATA}/Slack/logs"
+          ],
+          "Procs": [
+            "slack"
           ]
         },
         {
@@ -429,6 +532,17 @@
           "ChildSubdir": "caches",
           "Paths": [
             "${LOCALAPPDATA}/JetBrains"
+          ],
+          "Procs": [
+            "idea64",
+            "pycharm64",
+            "webstorm64",
+            "phpstorm64",
+            "clion64",
+            "rider64",
+            "goland64",
+            "datagrip64",
+            "rubymine64"
           ]
         },
         {
@@ -438,6 +552,9 @@
             "${APPDATA}/Signal/Cache",
             "${APPDATA}/Signal/Code Cache",
             "${APPDATA}/Signal/GPUCache"
+          ],
+          "Procs": [
+            "Signal"
           ]
         },
         {
@@ -447,6 +564,9 @@
             "${APPDATA}/obsidian/Cache",
             "${APPDATA}/obsidian/Code Cache",
             "${APPDATA}/obsidian/GPUCache"
+          ],
+          "Procs": [
+            "Obsidian"
           ]
         },
         {
@@ -454,6 +574,9 @@
           "Desc": "Кэш профилей. Письма целы.",
           "Paths": [
             "${APPDATA}/Thunderbird/Profiles/*/cache2"
+          ],
+          "Procs": [
+            "thunderbird"
           ]
         },
         {
@@ -465,6 +588,9 @@
             "${APPDATA}/WhatsApp/Logs",
             "${LOCALAPPDATA}/WhatsApp|*.log",
             "${LOCALAPPDATA}/WhatsApp/packages/SquirrelTemp"
+          ],
+          "Procs": [
+            "WhatsApp"
           ]
         },
         {
@@ -479,6 +605,11 @@
             "${APPDATA}/Adobe|*.log|RECURSE",
             "${LOCALAPPDATA}/Adobe|*.log|RECURSE",
             "${LOCALAPPDATA}/Adobe/AcroCef/DC/Acrobat/Cache"
+          ],
+          "Procs": [
+            "Adobe Premiere Pro",
+            "AfterFX",
+            "Acrobat"
           ]
         },
         {
@@ -579,6 +710,9 @@
             "${APPDATA}/GitHub Desktop/*Cache",
             "${APPDATA}/GitHub Desktop/logs",
             "${LOCALAPPDATA}/GitHubDesktop/packages/SquirrelTemp"
+          ],
+          "Procs": [
+            "GitHubDesktop"
           ]
         },
         {
@@ -587,6 +721,9 @@
           "Paths": [
             "${APPDATA}/Postman/*Cache",
             "${APPDATA}/Postman/logs|*.log"
+          ],
+          "Procs": [
+            "Postman"
           ]
         },
         {

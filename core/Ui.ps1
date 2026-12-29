@@ -557,6 +557,14 @@ function Show-Confirm {
     return ($r -eq 'Yes')
 }
 
+function Show-CloseQuestion {
+    # Открытые программы мешают. Возвращает yes | no | cancel.
+    param([string[]]$Names, [string]$Yes, [string]$No, [string]$Title = 'PotatoPC')
+    $m = "Сейчас открыто:`n  • " + (@($Names | Select-Object -First 12) -join "`n  • ") + $(if ($Names.Count -gt 12) { "`n  • и ещё " + ($Names.Count - 12) } else { '' }) +
+        "`n`nДа - " + $Yes + "`nНет - " + $No + "`n`nСначала сохраните свою работу. Программы закрываются обычным способом, не силой: если какая-то откажется, она будет пропущена."
+    return ([string][System.Windows.MessageBox]::Show($script:Window, $m, $Title, 'YesNoCancel', 'Question')).ToLowerInvariant()
+}
+
 function Show-Info {
     param([string]$Message, [string]$Title = 'PotatoPC', [string]$Icon = 'Information')
     [void][System.Windows.MessageBox]::Show($script:Window, $Message, $Title, 'OK', $Icon)

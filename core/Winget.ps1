@@ -123,7 +123,8 @@ function Search-Winget {
 }
 
 function Install-WingetPackages {
-    param([string[]]$Ids, [ValidateSet('install','upgrade','uninstall')][string]$Mode = 'install')
+    # -CloseFolders: Id -> папка программы, которую пользователь разрешил закрыть перед обновлением.
+    param([string[]]$Ids, [ValidateSet('install','upgrade','uninstall')][string]$Mode = 'install', [hashtable]$CloseFolders = @{})
     $ok = 0; $fail = @()
     $i = 0
     foreach ($id in $Ids) {
@@ -132,6 +133,15 @@ function Install-WingetPackages {
         Set-JobProgress (($i - 1) / [Math]::Max(1, $Ids.Count)) $id
         $verb = switch ($Mode) { 'install' { 'Установка' } 'upgrade' { 'Обновление' } default { 'Удаление' } }
         Write-Log ('[' + $i + '/' + $Ids.Count + '] ' + $verb + ': ' + $id)
+        if ($CloseFolders[$id]) {
+            $busy = @(Get-ProcessesInFolder -Folder $CloseFolders[$id] | ForEach-Object { [int]$_.ProcessId })
+            if ($busy.Count -and -not (Close-ProgramsGently -Ids $busy -Name $id)) {
+                $fail += $id
+                Write-Log ($verb + ' пропущено: ' + $id + ' - программа не закрылась сама; закройте её (и значок в трее) и повторите') 'warn'
+                Add-History -Kind 'app' -Name ($verb + ': ' + $id) -Result 'fail' -Detail 'программа не закрылась'
+                continue
+            }
+        }
         $argLine = switch ($Mode) {
             'install'   { 'install --id "' + $id + '" -e --silent --accept-package-agreements --source winget' }
             'upgrade'   { 'upgrade --id "' + $id + '" -e --silent --accept-package-agreements --include-unknown' }

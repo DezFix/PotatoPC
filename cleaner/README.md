@@ -28,6 +28,12 @@ A path can end with a mask, as in the `FileKey` of winapp2:
 - With a mask, only matching files are deleted and folders stay.
 - `CleanGuard` protects user folders, Documents and links with a mask and without it.
 
+## Open programs
+
+The `"Procs"` field lists the program's processes without `.exe`. While any of them is running, the item is skipped: deleting a cache in use can corrupt it. PotatoPC offers to close the program in the normal way, not by force.
+
+Embedded browsers (`webcache` in Epic and GOG, `BrowserCache` in Overwolf) keep cookies and the sign-in next to the cache. So list only the `Cache`, `Code Cache` and `GPUCache` subfolders, not the whole folder.
+
 ## What is never cleaned
 
 | What | Why |

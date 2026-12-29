@@ -647,6 +647,7 @@ function Update-ProgramUpdates {
         $ui = $script:PgUi
         $ui.UpdPane.Body.Children.Clear()
         $ui.UpdChecks = @{}
+        $ui.UpdNames = @{}
         Clear-ProgramIconTargets -Kind 'upd'
         if (-not $r -or $r.Missing) { $ui.Missing.Visibility = 'Visible'; $ui.UpdLoaded = $false; return }
         # Office обновляется сам (Click-to-Run) - winget по нему только путается в версиях.
@@ -662,6 +663,7 @@ function Update-ProgramUpdates {
             $row.Child.Children[1].Children[1].Margin = New-Thickness 12, 0, 0, 0
             [void]$ui.UpdPane.Body.Children.Add($row)
             $ui.UpdChecks[$u.Id] = $chk
+            $ui.UpdNames[$u.Id] = [string]$u.Name
         }
         $ui.UpdPane.Header.Text = 'Доступные обновления · ' + $r.List.Count
         Set-ButtonText -Button $ui.Tabs['updates'] -Text ('Обновления · ' + $r.List.Count)
@@ -910,7 +912,29 @@ function Start-ProgramAction {
     # (галочки меняются во время установки - кнопка иначе снова становилась активной).
     $ui.Running = $true
     $ui.ActBtn.IsEnabled = $false
-    Start-BgTask -Name ($verb + ' программы') -Vars @{ Ids = $ids; Mode = $mode; Apps = $apps } -Script { if ($Mode -eq 'install') { Install-CatalogApps -Apps $Apps } else { Install-WingetPackages -Ids $Ids -Mode $Mode } } -OnDone {
+    if ($mode -eq 'install') { Start-ProgramRun -Ids $ids -Mode $mode -Apps $apps; return }
+    # Открытая программа обычно не даёт себя обновить - сначала спрашиваем, что с ней делать.
+    $list = @($ids | ForEach-Object { @{ Id = $_; Name = $ui.UpdNames[$_] } })
+    Start-BgTask -Name 'Проверка открытых программ' -Vars @{ List = $list } -Context $ids -Script { return @{ Open = @(Find-OpenPrograms -Apps $List) } } -OnDone {
+        param($r, $err, $job)
+        $ids = @($job.Context)
+        $folders = @{}
+        $open = @(if ($r) { $r.Open })
+        if ($open.Count -and -not $job.Cancel) {
+            $a = Show-CloseQuestion -Names @($open | ForEach-Object { $_.Name }) -Yes 'закрыть их и обновить' -No 'обновить остальное, эти пропустить' -Title 'Обновление программ'
+            if ($a -eq 'yes') { foreach ($o in $open) { $folders[$o.Id] = $o.Folder } }
+            elseif ($a -eq 'no') { $skip = @($open | ForEach-Object { $_.Id }); $ids = @($ids | Where-Object { $skip -notcontains $_ }) }
+            else { $ids = @() }
+        }
+        if ($job.Cancel -or -not $ids.Count) { $script:PgUi.Running = $false; Update-ProgramSelection; return }
+        Start-ProgramRun -Ids $ids -Mode 'upgrade' -CloseFolders $folders
+    } | Out-Null
+}
+
+function Start-ProgramRun {
+    param([string[]]$Ids, [string]$Mode, [object[]]$Apps = @(), [hashtable]$CloseFolders = @{})
+    $verb = if ($Mode -eq 'install') { 'Установить' } else { 'Обновить' }
+    Start-BgTask -Name ($verb + ' программы') -Vars @{ Ids = $Ids; Mode = $Mode; Apps = $Apps; CloseFolders = $CloseFolders } -Script { if ($Mode -eq 'install') { Install-CatalogApps -Apps $Apps } else { Install-WingetPackages -Ids $Ids -Mode $Mode -CloseFolders $CloseFolders } } -OnDone {
         param($r)
         $ui = $script:PgUi
         $ui.Running = $false

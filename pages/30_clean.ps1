@@ -21,6 +21,7 @@ function Get-CleanCatalog {
                     Paths = @($i.Paths); Action = [string]$i.Action; Special = [string]$i.Special
                     Confirm = [bool]$i.Confirm; MinAgeDays = [int]$i.MinAgeDays; ChildSubdir = [string]$i.ChildSubdir
                     Mask = [string]$i.Mask; Recurse = [bool]$i.Recurse
+                    Procs = @($i.Procs | Where-Object { $_ }); Open = $false
                     Safe = $safe; Bytes = [long]-1
                 }
             }
@@ -28,6 +29,14 @@ function Get-CleanCatalog {
         }
     } catch { Write-Log ('Не прочитан cleaner\rules.json: ' + $_.Exception.Message) 'err' }
     return $out
+}
+
+function Test-CleanItemOpen {
+    # Программа, чей это кэш, сейчас открыта? Не удалось узнать - считаем, что да:
+    # не почистить кэш не страшно, а испортить его у работающей программы - плохо.
+    param($Item)
+    if (-not @($Item.Procs).Count) { return $false }
+    try { return (@(Get-RunningByName -Names $Item.Procs).Count -gt 0) } catch { return $true }
 }
 
 function Measure-RecycleBin {
@@ -49,6 +58,7 @@ function Measure-CleanItems {
         Set-JobProgress ($i / [Math]::Max(1, $list.Count)) $it.Name
         if (Test-JobCancel) { break }
         try {
+            $it.Open = Test-CleanItemOpen -Item $it
             if ($it.Action) { $it.Bytes = -1; continue }
             if ($it.Special -eq 'recyclebin') { $it.Bytes = Measure-RecycleBin; continue }
             $res = @(Resolve-CleanPaths -Paths $it.Paths -ChildSubdir $it.ChildSubdir)
@@ -59,13 +69,15 @@ function Measure-CleanItems {
 }
 
 function Invoke-CleanItems {
-    # Фон. Удаляет выбранное, пишет отчёт об удалённом.
-    param($Items)
+    # Фон. Удаляет выбранное, пишет отчёт об удалённом. Кэш открытой программы пропускается.
+    # -CloseOpen: пользователь разрешил сначала попросить открытые программы закрыться.
+    param($Items, [switch]$CloseOpen)
     $list = @($Items)
     Write-Log ('Очистка: ' + $list.Count + ' пунктов') 'head'
     Reset-CleanRemovedReport
     Clear-CleanSkipped
     $errors = 0
+    $openSkipped = @()
     $i = 0
     foreach ($it in $list) {
         if (Test-JobCancel) { Write-Log 'Остановлено пользователем' 'warn'; break }
@@ -80,6 +92,17 @@ function Invoke-CleanItems {
                 Clear-RecycleBin -Force -ErrorAction SilentlyContinue
                 Write-Log '   Корзина очищена'
                 continue
+            }
+            # Проверяем прямо перед удалением: программу могли открыть уже после сканирования.
+            if (Test-CleanItemOpen -Item $it) {
+                if ($CloseOpen) {
+                    try { [void](Close-ProgramsGently -Ids @(Get-RunningByName -Names $it.Procs | ForEach-Object { $_.Id }) -Name $it.Name) } catch {}
+                }
+                if (Test-CleanItemOpen -Item $it) {
+                    $openSkipped += $it.Name
+                    Write-Log ('   ' + $it.Name + ': пропущено, программа открыта') 'warn'
+                    continue
+                }
             }
             $before = (Get-CleanRemovedReport).Bytes
             $res = @(Resolve-CleanPaths -Paths $it.Paths -ChildSubdir $it.ChildSubdir)
@@ -101,7 +124,7 @@ function Invoke-CleanItems {
     } catch {}
     Write-Log ('Освобождено: ' + (Format-Size $rep.Bytes) + ' (' + $rep.Count + ' файлов)' + $(if ($errors -gt 0) { '; часть файлов занята программами - закройте их и повторите' } else { '' })) 'ok'
     Add-History -Kind 'clean' -Name ('Очистка: освобождено ' + (Format-Size $rep.Bytes)) -Detail (($list | ForEach-Object { $_.Name }) -join ', ')
-    return @{ Bytes = $rep.Bytes; Count = $rep.Count; Errors = $errors }
+    return @{ Bytes = $rep.Bytes; Count = $rep.Count; Errors = $errors; Open = $openSkipped }
 }
 
 function Build-Page_clean {
@@ -121,7 +144,10 @@ function Build-Page_clean {
         if ($n) { try { [System.Windows.Clipboard]::SetText([string]$n.Path); Write-Log ('Путь скопирован: ' + $n.Path) 'ok' } catch {} }
     }
     $ui.SpOpen = New-Button -Text 'Открыть в Проводнике' -Icon 'folder' -Kind Primary -OnClick { Open-SpaceSelected }
-    foreach ($b in @($ui.SpGo, $ui.SpCopy, $ui.SpOpen)) { $b.Visibility = 'Collapsed'; [void]$ab.Right.Children.Add($b) }
+    $ui.DupAll = New-Button -Text 'Отметить лишние копии' -Kind Secondary -OnClick { Select-DupExtras }
+    $ui.DupDel = New-Button -Text 'В корзину' -Icon 'trash' -Kind Primary -OnClick { Start-DupDelete }
+    $ui.DupDel.Margin = New-Thickness 10, 0, 0, 0
+    foreach ($b in @($ui.SpGo, $ui.SpCopy, $ui.SpOpen, $ui.DupAll, $ui.DupDel)) { $b.Visibility = 'Collapsed'; [void]$ab.Right.Children.Add($b) }
     $L = New-PageLayout -Title 'Очистка' -Subtitle 'Временные файлы, кэши и мусор программ' -HeaderRight @($scan) -ActionBar $ab.Root
     $ui.Subtitle = $L.Subtitle
 
@@ -129,7 +155,7 @@ function Build-Page_clean {
     $modes = New-Object System.Windows.Controls.WrapPanel
     $modes.Margin = New-Thickness 0, 0, 0, 8
     $ui.ModeBtns = @{}
-    foreach ($m in @(@('junk', 'Мусор'), @('space', 'Что занимает место'))) {
+    foreach ($m in @(@('junk', 'Мусор'), @('space', 'Что занимает место'), @('dup', 'Одинаковые файлы'))) {
         $b = New-Button -Text $m[1] -Kind Chip -Tag $m[0] -OnClick { Set-CleanMode -Mode ([string]$this.Tag) }
         $ui.ModeBtns[$m[0]] = $b
         [void]$modes.Children.Add($b)
@@ -141,6 +167,9 @@ function Build-Page_clean {
     $ui.SpaceView.Visibility = 'Collapsed'
     [void]$L.Body.Children.Add($ui.JunkView)
     [void]$L.Body.Children.Add($ui.SpaceView)
+    $ui.DupView = New-DupView
+    $ui.DupView.Visibility = 'Collapsed'
+    [void]$L.Body.Children.Add($ui.DupView)
     $L = @{ Root = $L.Root; Body = $ui.JunkView }
 
     $sum = New-Stack
@@ -184,14 +213,19 @@ function Set-CleanMode {
     foreach ($k in $ui.ModeBtns.Keys) { Set-ChipActive -Button $ui.ModeBtns[$k] -Active ($k -eq $Mode) }
     $junk = ($Mode -eq 'junk')
     $ui.JunkView.Visibility = if ($junk) { 'Visible' } else { 'Collapsed' }
-    $ui.SpaceView.Visibility = if ($junk) { 'Collapsed' } else { 'Visible' }
+    $ui.SpaceView.Visibility = if ($Mode -eq 'space') { 'Visible' } else { 'Collapsed' }
+    $ui.DupView.Visibility = if ($Mode -eq 'dup') { 'Visible' } else { 'Collapsed' }
+    foreach ($b in @($ui.DupAll, $ui.DupDel)) { $b.Visibility = if ($Mode -eq 'dup') { 'Visible' } else { 'Collapsed' } }
+    if ($Mode -ne 'space') { foreach ($b in @($ui.SpGo, $ui.SpCopy, $ui.SpOpen)) { $b.Visibility = 'Collapsed' } }
     $ui.ScanBtn.Visibility = if ($junk) { 'Visible' } else { 'Collapsed' }
     $ui.CleanBtn.Visibility = if ($junk) { 'Visible' } else { 'Collapsed' }
     if ($junk) {
         $ui.Subtitle.Text = 'Временные файлы, кэши и мусор программ'
-        foreach ($b in @($ui.SpGo, $ui.SpCopy, $ui.SpOpen)) { $b.Visibility = 'Collapsed' }
         Update-CleanSelection
         if (-not $ui.Scanned) { Start-CleanScan }
+    } elseif ($Mode -eq 'dup') {
+        $ui.Subtitle.Text = 'Файлы с одинаковым содержимым в ваших папках'
+        Update-DupSelection
     } else {
         $ui.Subtitle.Text = 'Какие папки и файлы занимают диск - деревом, по убыванию размера'
         Update-SpaceBar
@@ -229,9 +263,9 @@ function Set-CleanItems {
     $ui.Rows = @{}
     $ui.Groups.Children.Clear()
     $ui.Subtitle.Text = 'Сканирование завершено в ' + (Get-Date).ToString('HH:mm')
-    $browsersOpen = @(Get-Process -Name chrome, msedge, firefox, opera, browser, brave -ErrorAction SilentlyContinue).Count -gt 0
-    if ($browsersOpen) {
-        [void]$ui.Groups.Children.Add((New-Hint -Text 'Открыт браузер - часть его кэша занята и не удалится. Закройте браузер перед очисткой, чтобы освободить больше.' -Kind 'warn'))
+    $open = @($ui.Items | Where-Object { $_.Open -and $_.Bytes -gt 0 })
+    if ($open.Count) {
+        [void]$ui.Groups.Children.Add((New-Hint -Text ('Кэш открытых программ не чистим, чтобы их не сломать. Сейчас открыто программ: ' + $open.Count + '. Закройте их и сканируйте снова или отметьте здесь - перед очисткой PotatoPC предложит их закрыть.') -Kind 'warn'))
     }
     foreach ($grp in @($ui.Items | Group-Object Group)) {
         $sel = New-Button -Text 'Выбрать всё' -Kind Ghost -Tag $grp.Name -OnClick {
@@ -244,12 +278,13 @@ function Set-CleanItems {
         $sec = New-Section -Title ($grp.Name + $(if ($gsum -gt 0) { '  ·  ' + (Format-Size $gsum) } else { '' })) -Right @($sel)
         foreach ($it in @($grp.Group | Sort-Object { - $_.Bytes })) {
             $has = ($it.Bytes -gt 0) -or [bool]$it.Action
-            $chk = New-CheckBox -Checked ($has -and ($it.Safe -or ($it.Bytes -gt 50MB -and -not $it.Confirm))) -Tag $it.Id -OnChange { Update-CleanSelection }
+            $chk = New-CheckBox -Checked ($has -and -not $it.Open -and ($it.Safe -or ($it.Bytes -gt 50MB -and -not $it.Confirm))) -Tag $it.Id -OnChange { Update-CleanSelection }
             $chk.IsEnabled = $has
             $size = if ($it.Action) { New-Text -Text 'действие' -Size 12 -Color 'Muted' } else { New-Text -Text $(if ($it.Bytes -gt 0) { Format-Size $it.Bytes } else { 'пусто' }) -Size 14 -Weight 'Bold' -Color $(if ($it.Bytes -gt 0) { 'Text' } else { 'Muted' }) }
             $size.Width = 80; $size.TextAlignment = 'Right'
             $badge = if ($it.Confirm) { New-Badge 'Осторожно' 'warn' } else { $null }
-            $row = New-Row -Left $chk -Main (New-TitleBlock -Title $it.Name -Sub $it.Desc) -Right @($badge, $size)
+            $openBadge = if ($it.Open -and $has) { New-Badge 'Открыта' 'info' } else { $null }
+            $row = New-Row -Left $chk -Main (New-TitleBlock -Title $it.Name -Sub $it.Desc) -Right @($openBadge, $badge, $size)
             if (-not $has) { $row.Opacity = 0.55 }
             [void]$sec.Body.Children.Add($row)
             $ui.Rows[$it.Id] = @{ Check = $chk; Item = $it }
@@ -303,10 +338,17 @@ function Start-CleanRun {
     $msg = 'Удалить навсегда (' + $sel.Count + ' пунктов)?'
     if ($risky.Count) { $msg += "`n`nВнимание, эти кэши разработчика скачаются заново при следующей сборке:`n  • " + (($risky | ForEach-Object { $_.Name }) -join "`n  • ") }
     if (-not (Show-Confirm -Message $msg -Title 'Очистка' -Warning)) { return }
+    $close = $false
+    $open = @($sel | Where-Object { Test-CleanItemOpen -Item $_ })
+    if ($open.Count) {
+        $a = Show-CloseQuestion -Names @($open | ForEach-Object { $_.Name }) -Yes 'закрыть их и почистить' -No 'почистить остальное, эти пропустить' -Title 'Очистка'
+        if ($a -eq 'cancel') { return }
+        $close = ($a -eq 'yes')
+    }
     $ui.CleanBtn.IsEnabled = $false
-    Start-BgTask -Name 'Очистка' -Vars @{ Sel = $sel } -Script { Invoke-CleanItems -Items $Sel } -OnDone {
+    Start-BgTask -Name 'Очистка' -Vars @{ Sel = $sel; CloseOpen = $close } -Script { Invoke-CleanItems -Items $Sel -CloseOpen:$CloseOpen } -OnDone {
         param($r)
-        if ($r) { Show-Info -Message ('Освобождено: ' + (Format-Size $r.Bytes) + '.') -Title 'Очистка' }
+        if ($r) { Show-Info -Message ('Освобождено: ' + (Format-Size $r.Bytes) + '.' + $(if (@($r.Open).Count) { "`n`nПропущено, потому что программа открыта:`n  • " + (@($r.Open) -join "`n  • ") } else { '' })) -Title 'Очистка' }
         $script:CleanUi.Scanned = $false
         Start-CleanScan
     } | Out-Null
@@ -708,6 +750,7 @@ function Show-SpaceMenu {
     $items += @{ Text = 'Копировать путь'; Tag = $n; OnClick = { try { [System.Windows.Clipboard]::SetText([string]$this.Tag.Path); Write-Log ('Путь скопирован: ' + $this.Tag.Path) 'ok' } catch {} } }
     if (-not $n.IsRest -and $Row.Tag.Depth -gt 0) {
         $items += @{ Text = 'Свойства'; Tag = $n; OnClick = { Show-SpaceProperties -Path ([string]$this.Tag.Path) } }
+        $items += @{ Text = 'Кем занят?'; Tag = $Row; OnClick = { Start-SpaceHolders -Row $this.Tag } }
     }
     $items += @{ Text = 'Командная строка здесь'; Tag = $n; OnClick = {
         $x = $this.Tag
@@ -745,8 +788,43 @@ function Show-SpaceProperties {
     } catch { Write-Log ('Не удалось открыть свойства: ' + $_.Exception.Message) 'warn' }
 }
 
+function Start-SpaceHolders {
+    # Какие программы держат файл или папку. -Retry: удаление не прошло из-за них - предложить закрыть и повторить.
+    param($Row, [switch]$Retry, [switch]$Permanent)
+    $ctx = @{ Row = $Row; Retry = [bool]$Retry; Permanent = [bool]$Permanent }
+    Start-BgTask -Name 'Поиск: кем занят файл' -Context $ctx -Vars @{ P = [string]$Row.Tag.Node.Path } -Script { return @{ List = @(Get-FileHolders -Path $P) } } -OnDone {
+        param($r, $err, $job)
+        $c = $job.Context
+        $path = [string]$c.Row.Tag.Node.Path
+        if (-not $r) { if (-not $c.Retry) { Show-Info ('Узнать не удалось: ' + $err) -Icon 'Warning' }; return }
+        $all = @($r.List)
+        if (-not $all.Count) {
+            if ($c.Retry) { Show-Info ("Удалилось не всё, но программ, которые держат эти файлы, Windows не нашла. Скорее всего, нет прав на удаление.`n`n" + $path) -Icon 'Warning' }
+            else { Show-Info ("Сейчас никто не держит эти файлы.`n`n" + $path + $(if ($c.Row.Tag.Node.IsDir) { "`n`nВ папке проверяются первые 2000 файлов." } else { '' })) }
+            return
+        }
+        $txt = $(if ($c.Retry) { "Удалилось не всё. Файлы держат:" } else { 'Файлы держат:' }) + "`n  • " + (($all | ForEach-Object { $_.Name + $(if ($_.CanClose) { '' } else { ' (закрыть отсюда нельзя)' }) }) -join "`n  • ")
+        $can = @($all | Where-Object { $_.CanClose })
+        if (-not $can.Count) { Show-Info ($txt + "`n`n" + $path); return }
+        $ask = $txt + "`n`n" + $path + "`n`nПопросить программы закрыться" + $(if ($c.Retry) { ' и повторить удаление' } else { '' }) + '? Сначала сохраните свою работу. Силой ничего не закрывается.'
+        if (-not (Show-Confirm -Message $ask -Title 'Кем занят')) { return }
+        Start-BgTask -Name 'Закрытие программ' -Context $c -Vars @{ Apps = $can } -Script {
+            $left = @()
+            foreach ($a in $Apps) { if (-not (Close-ProgramsGently -Ids $a.Pids -Name $a.Name)) { $left += $a.Name } }
+            return @{ Left = $left }
+        } -OnDone {
+            param($r, $err, $job)
+            $c = $job.Context
+            if (-not $r -or @($r.Left).Count) { Show-Info ('Не закрылись: ' + (@(if ($r) { $r.Left }) -join ', ') + '. Закройте их сами и повторите.') -Icon 'Warning'; return }
+            if ($c.Retry) { Remove-SpaceItem -Row $c.Row -Permanent:$c.Permanent -Confirmed }
+            else { Show-Info 'Программы закрылись, файл свободен.' }
+        } | Out-Null
+    } | Out-Null
+}
+
 function Remove-SpaceItem {
-    param($Row, [switch]$Permanent)
+    # -Confirmed: повтор уже подтверждённого удаления после закрытия программ.
+    param($Row, [switch]$Permanent, [switch]$Confirmed)
     $ui = $script:CleanUi
     if ($ui.SpBusy -or $ui.SpDeleting) { Show-Info 'Дождитесь окончания текущей операции.'; return }
     $n = $Row.Tag.Node
@@ -762,13 +840,13 @@ function Remove-SpaceItem {
     } else {
         $msg = 'Переместить ' + $what + ' в корзину?' + "`n`n" + $n.Path + "`n" + $size + $extra + "`n`nМесто освободится после очистки корзины. Если " + $what + ' не поместится в корзину, Windows спросит, удалить ли навсегда.'
     }
-    if (-not (Show-Confirm -Message $msg -Title $(if ($Permanent) { 'Удалить навсегда' } else { 'Удалить в корзину' }) -Warning)) { return }
+    if (-not $Confirmed -and -not (Show-Confirm -Message $msg -Title $(if ($Permanent) { 'Удалить навсегда' } else { 'Удалить в корзину' }) -Warning)) { return }
     if (-not (Initialize-PotatoDisk)) { return }
     $ui.SpDeleting = $true
     $ui.SpStatus.Text = 'Удаляю ' + $n.Path + ' …'
     Write-Log ($(if ($Permanent) { 'Удаляю навсегда: ' } else { 'В корзину: ' }) + $n.Path + ' (' + $size + ')') 'head'
     Start-BgTask -Name 'Удаление' -Context $Row -Vars @{ P = [string]$n.Path; Perm = [bool]$Permanent; Size = $size } -Script {
-        $r = @{ Code = 0; Failed = 0 }
+        $r = @{ Code = 0; Failed = 0; Perm = $Perm }
         if ($Perm) { [PotatoDisk]::DeleteTree($P); $r.Failed = [long][PotatoDisk]::DelFailed }
         else { $r.Code = [PotatoDisk]::Recycle($P) }
         $r.Exists = Test-Path -LiteralPath $P
@@ -791,7 +869,7 @@ function Remove-SpaceItem {
         $ui.SpStatus.Text = ''
         Update-SpaceDrives
         if ($r -and -not $r.Exists) { Remove-SpaceRow -Row $row }
-        elseif ($r -and $r.Code -ne -1) { Update-SpaceFolder -Row $row }
+        elseif ($r -and $r.Code -ne -1) { Update-SpaceFolder -Row $row; Start-SpaceHolders -Row $row -Retry -Permanent:$r.Perm }
     } | Out-Null
 }
 
@@ -885,4 +963,218 @@ function Update-SpaceFolder {
         if ($wasOpen -and $t.HasKids) { Switch-SpaceRow -Row $row }
         Update-SpaceBar
     } | Out-Null
+}
+
+# ---------- Одинаковые файлы ----------
+
+function Initialize-PotatoDup {
+    if ('PotatoDup' -as [type]) { return $true }
+    try { Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $AssetsFolder 'PotatoDup.cs'), [System.Text.Encoding]::UTF8)) -ReferencedAssemblies System.Core -ErrorAction Stop; return $true }
+    catch { Write-Log ('Модуль поиска одинаковых файлов не загрузился: ' + $_.Exception.Message) 'err'; return $false }
+}
+
+function Get-DupFolders {
+    # Личные папки пользователя. Вложенные друг в друга не повторяем.
+    $all = @('Desktop', 'MyDocuments', 'MyPictures', 'MyVideos', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) })
+    $dl = ''
+    try { $dl = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -ErrorAction Stop).'{374DE290-123F-4565-9164-39C4925E467B}' } catch {}
+    if (-not $dl) { $dl = Join-Path $env:USERPROFILE 'Downloads' }
+    $all += [Environment]::ExpandEnvironmentVariables($dl)
+    $all = @($all | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique)
+    return @($all | Where-Object { $p = $_; -not @($all | Where-Object { $p.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count })
+}
+
+function New-DupView {
+    $ui = $script:CleanUi
+    $ui.DupRows = @()
+    $sp = New-Stack
+    $top = New-Stack -Orientation Horizontal -Margin (0, 0, 0, 6)
+    $ui.DupMine = New-Button -Text 'Искать в моих папках' -Icon 'search' -Kind Primary -OnClick {
+        if ($script:CleanUi.DupBusy) { if ('PotatoDup' -as [type]) { [PotatoDup]::Cancel = $true } } else { Start-DupScan -Folders @(Get-DupFolders) }
+    }
+    $ui.DupPick = New-Button -Text 'Выбрать папку…' -Icon 'folder' -OnClick {
+        Add-Type -AssemblyName System.Windows.Forms
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = 'Где искать одинаковые файлы?'
+        $dlg.ShowNewFolderButton = $false
+        if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK -or -not $dlg.SelectedPath) { return }
+        $why = Test-DupFolderBlocked -Path $dlg.SelectedPath
+        if ($why) { Show-Info $why -Icon 'Warning'; return }
+        Start-DupScan -Folders @($dlg.SelectedPath)
+    }
+    $ui.DupPick.Margin = New-Thickness 10, 0, 0, 0
+    [void]$top.Children.Add($ui.DupMine); [void]$top.Children.Add($ui.DupPick)
+    [void]$sp.Children.Add($top)
+    $ui.DupStatus = New-Text -Text '' -Size 12 -Color 'Muted' -Wrap -Margin (2, 0, 0, 12)
+    [void]$sp.Children.Add($ui.DupStatus)
+    $ui.DupList = New-Stack
+    [void]$ui.DupList.Children.Add((New-Placeholder 'Ищем в папках «Рабочий стол», «Документы», «Загрузки», «Изображения», «Видео» и «Музыка».'))
+    [void]$sp.Children.Add($ui.DupList)
+    [void]$sp.Children.Add((New-Hint -Text 'Сравнивается содержимое, а не имена. Файлы меньше 1 МБ, папки программ и файлы, которые есть только в облаке, пропускаются. Удаление - в корзину, одна копия остаётся всегда.' -Kind 'info'))
+    return $sp
+}
+
+function Test-DupFolderBlocked {
+    # Причина, по которой в папке нельзя искать копии, или ''. В папках Windows и программ одинаковые файлы нужны.
+    param([string]$Path)
+    $p = $Path.TrimEnd('\')
+    foreach ($x in @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData)) {
+        if ($x -and ($p + '\').StartsWith($x.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return 'В папках Windows и программ одинаковые файлы нужны для работы. Выберите папку со своими файлами.' }
+    }
+    if ($p -ieq $env:SystemDrive) { return 'На системном диске лежат Windows и программы, им нужны свои копии файлов. Выберите папку со своими файлами.' }
+    return ''
+}
+
+function Start-DupScan {
+    param([string[]]$Folders)
+    $ui = $script:CleanUi
+    if ($ui.DupBusy -or -not @($Folders).Count) { return }
+    if (-not (Initialize-PotatoDup)) { Show-Info 'Поиск не запустился, подробности в журнале.' -Icon 'Warning'; return }
+    $ui.DupBusy = $true
+    $ui.DupFolders = $Folders
+    $ui.DupRows = @()
+    $ui.DupPick.IsEnabled = $false
+    Set-ButtonText -Button $ui.DupMine -Text 'Остановить'
+    $ui.DupList.Children.Clear()
+    [void]$ui.DupList.Children.Add((New-Placeholder 'Сравниваю файлы. Если больших файлов много, это займёт несколько минут.'))
+    Update-DupSelection
+    $ui.DupTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $ui.DupTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+    $ui.DupTimer.Add_Tick({ $script:CleanUi.DupStatus.Text = ('Просмотрено файлов: {0:N0} · {1}' -f [PotatoDup]::Seen, [PotatoDup]::Current) })
+    $ui.DupTimer.Start()
+    Start-BgTask -Name 'Поиск одинаковых файлов' -Vars @{ F = [string[]]$Folders } -Script {
+        $g = [PotatoDup]::Scan($F, 1MB)
+        return @{ Groups = $g; Seen = [PotatoDup]::Seen; Cancelled = [bool][PotatoDup]::Cancel }
+    } -OnDone {
+        param($r, $err)
+        $ui = $script:CleanUi
+        $ui.DupBusy = $false
+        $ui.DupTimer.Stop()
+        $ui.DupPick.IsEnabled = $true
+        Set-ButtonText -Button $ui.DupMine -Text 'Искать в моих папках'
+        if (-not $r) { $ui.DupStatus.Text = 'Поиск не завершился: ' + $err; $ui.DupList.Children.Clear(); return }
+        Set-DupResult -R $r
+    } | Out-Null
+}
+
+function Set-DupResult {
+    param($R)
+    $ui = $script:CleanUi
+    $max = 100
+    $ui.DupRows = @()
+    $ui.DupList.Children.Clear()
+    $total = 0L
+    foreach ($g in $R.Groups) { $total += $g.Size * ($g.Files.Count - 1) }
+    $stop = if ($R.Cancelled) { 'Поиск остановлен, список неполный. ' } else { '' }
+    if (-not $R.Groups.Count) {
+        $ui.DupStatus.Text = $stop + ('Просмотрено файлов: {0:N0}.' -f $R.Seen)
+        [void]$ui.DupList.Children.Add((New-Placeholder 'Одинаковых файлов не нашлось.'))
+        Update-DupSelection
+        return
+    }
+    $ui.DupStatus.Text = $stop + 'Наборов одинаковых файлов: ' + $R.Groups.Count + ', лишнее занимает ' + (Format-Size $total) + $(if ($R.Groups.Count -gt $max) { '. Показаны ' + $max + ' самых больших.' } else { '.' })
+    $gi = 0
+    foreach ($g in @($R.Groups | Select-Object -First $max)) {
+        $name = [System.IO.Path]::GetFileName($g.Files[0].Path)
+        $sec = New-Section -Title ($name + '  ·  ' + $g.Files.Count + ' шт. по ' + (Format-Size $g.Size))
+        $fi = 0
+        foreach ($f in $g.Files) {
+            $row = @{ Group = $gi; File = $f; Size = [long]$g.Size; Check = $null }
+            $row.Check = New-CheckBox -Tag $row -OnChange { Switch-DupRow -Row $this.Tag }
+            $open = New-Button -Text 'Показать' -Kind Ghost -Tag ([string]$f.Path) -OnClick { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $this.Tag + '"') }
+            $badge = if ($fi -eq 0) { New-Badge 'Самый старый' 'muted' } else { $null }
+            $main = New-TitleBlock -Title ([System.IO.Path]::GetFileName($f.Path)) -Sub ((Split-Path $f.Path -Parent) + ' · ' + $f.Created.ToString('dd.MM.yyyy'))
+            $main.ToolTip = [string]$f.Path
+            [void]$sec.Body.Children.Add((New-Row -Left $row.Check -Main $main -Right @($badge, $open) -Padding (16, 6, 16, 6)))
+            $ui.DupRows += $row
+            $fi++
+        }
+        [void]$ui.DupList.Children.Add($sec.Root)
+        $gi++
+    }
+    Update-DupSelection
+}
+
+function Switch-DupRow {
+    # В каждом наборе остаётся хотя бы один файл.
+    param($Row)
+    $ui = $script:CleanUi
+    if ($Row.Check.IsChecked) {
+        $free = @($ui.DupRows | Where-Object { $_.Group -eq $Row.Group -and -not $_.Check.IsChecked })
+        if (-not $free.Count) {
+            $Row.Check.IsChecked = $false
+            Show-Info 'Одна копия должна остаться. Снимите галочку с другой, если хотите удалить эту.'
+            return
+        }
+    }
+    if (-not $ui.DupBulk) { Update-DupSelection }
+}
+
+function Select-DupExtras {
+    # Отметить всё, кроме самого старого файла в каждом наборе. Повторное нажатие снимает отметки.
+    $ui = $script:CleanUi
+    $on = -not @($ui.DupRows | Where-Object { $_.Check.IsChecked }).Count
+    $ui.DupBulk = $true
+    try {
+        foreach ($r in $ui.DupRows) { $r.Check.IsChecked = $false }
+        if ($on) {
+            $last = -1
+            foreach ($r in $ui.DupRows) { if ($r.Group -eq $last) { $r.Check.IsChecked = $true }; $last = $r.Group }
+        }
+    } finally { $ui.DupBulk = $false }
+    Update-DupSelection
+}
+
+function Update-DupSelection {
+    $ui = $script:CleanUi
+    if ($ui.Mode -ne 'dup') { return }
+    $sel = @($ui.DupRows | Where-Object { $_.Check.IsChecked })
+    $sum = 0L; foreach ($r in $sel) { $sum += $r.Size }
+    $ui.Bar.Text.Inlines.Clear()
+    $ui.Bar.Text.Inlines.Add((New-Object System.Windows.Documents.Run $(if ($sel.Count) { [string]$sel.Count + ' выбрано · ' + (Format-Size $sum) } elseif ($ui.DupBusy) { 'Ищу…' } else { 'Отметьте копии, которые не нужны' })))
+    Set-ButtonText -Button $ui.DupAll -Text $(if ($sel.Count) { 'Снять отметки' } else { 'Отметить лишние копии' })
+    $ui.DupAll.IsEnabled = $ui.DupRows.Count -gt 0 -and -not $ui.DupBusy
+    $ui.DupDel.IsEnabled = $sel.Count -gt 0 -and -not $ui.DupBusy
+}
+
+function Start-DupDelete {
+    $ui = $script:CleanUi
+    $sel = @($ui.DupRows | Where-Object { $_.Check.IsChecked })
+    if (-not $sel.Count -or $ui.DupBusy) { return }
+    $sum = 0L; foreach ($r in $sel) { $sum += $r.Size }
+    if (-not (Show-Confirm -Message ('Переместить в корзину лишние копии: ' + $sel.Count + ' (' + (Format-Size $sum) + ")?`n`nОдна копия каждого файла останется. Место освободится после очистки корзины.") -Title 'Одинаковые файлы' -Warning)) { return }
+    if (-not (Initialize-PotatoDisk)) { return }
+    $work = @(foreach ($r in $sel) {
+        $keep = @($ui.DupRows | Where-Object { $_.Group -eq $r.Group -and -not $_.Check.IsChecked } | ForEach-Object { [string]$_.File.Path })
+        @{ Path = [string]$r.File.Path; Keep = $keep; Size = $r.Size }
+    })
+    $ui.DupBusy = $true
+    Update-DupSelection
+    Start-BgTask -Name 'Удаление одинаковых файлов' -Vars @{ Work = $work } -Script { return (Remove-DupFiles -Work $Work) } -OnDone {
+        param($r)
+        $ui = $script:CleanUi
+        $ui.DupBusy = $false
+        if ($r) { Show-Info ('В корзину перемещено файлов: ' + $r.Count + ' (' + (Format-Size $r.Bytes) + ').' + $(if ($r.Skipped) { "`n`nПропущено: " + $r.Skipped + '. Причины в журнале.' } else { '' })) }
+        Start-DupScan -Folders $ui.DupFolders
+    } | Out-Null
+}
+
+function Remove-DupFiles {
+    # Фон. Прямо перед удалением ещё раз сравнивает файл с копией, которая остаётся.
+    param([object[]]$Work)
+    $n = 0; $bytes = 0L; $skip = 0; $i = 0
+    foreach ($w in $Work) {
+        if (Test-JobCancel) { break }
+        $i++
+        Set-JobProgress ($i / @($Work).Count) $w.Path
+        $same = $false
+        foreach ($k in @($w.Keep)) { if ([PotatoDup]::Same($w.Path, $k, $w.Size)) { $same = $true; break } }
+        if (-not $same) { $skip++; Write-Log ('Пропущено, файл или его копия изменились: ' + $w.Path) 'warn'; continue }
+        [void][PotatoDisk]::Recycle($w.Path)
+        if ([System.IO.File]::Exists($w.Path)) { $skip++; Write-Log ('Не удалось переместить в корзину: ' + $w.Path) 'warn'; continue }
+        $n++; $bytes += [long]$w.Size
+        Write-Log ('В корзину: ' + $w.Path)
+    }
+    if ($n) { Add-History -Kind 'clean' -Name ('Одинаковые файлы: в корзину ' + $n + ' (' + (Format-Size $bytes) + ')') }
+    return @{ Count = $n; Bytes = $bytes; Skipped = $skip }
 }

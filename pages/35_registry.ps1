@@ -7,6 +7,7 @@
 # вызывают видимые проблемы или оставлены вирусами:
 #   - подозрительное: политики, отключающие диспетчер задач и т.п., перехват
 #     запуска программ (IFEO), подмена оболочки Winlogon, AppInit_DLLs;
+#   - скрытый автозапуск через подписки WMI и подменённый файл Discord (кража аккаунта);
 #   - автозагрузка и задачи, которые запускают несуществующие файлы;
 #   - пункты контекстного меню, ассоциации и App Paths удалённых программ;
 #   - записи программ, которых уже нет.
@@ -87,6 +88,46 @@ function Get-ClsidDllMissing {
     return $miss
 }
 
+# ---------- Фон: скрытый автозапуск ----------
+
+function Get-WmiAutoruns {
+    # Подписки WMI, которые запускают команды: обычный автозапуск их не показывает.
+    foreach ($ns in @('root\subscription', 'root\default')) {
+        $binds = @(Get-WmiObject -Namespace $ns -Class __FilterToConsumerBinding -ErrorAction SilentlyContinue)
+        foreach ($cls in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) {
+            foreach ($c in @(Get-WmiObject -Namespace $ns -Class $cls -ErrorAction SilentlyContinue)) {
+                $cmd = if ($cls -eq 'ActiveScriptEventConsumer') { ([string]$c.ScriptFileName + ' ' + [string]$c.ScriptText).Trim() } else { ([string]$c.ExecutablePath + ' ' + [string]$c.CommandLineTemplate).Trim() }
+                # Остаток от самой Microsoft в старых версиях Windows.
+                if ($c.Name -eq 'BVTConsumer' -and $cmd -match 'KernCap\.vbs') { continue }
+                $paths = @([string]$c.__RELPATH)
+                foreach ($b in $binds) {
+                    if (([string]$b.Consumer -replace '^.*:', '') -ne [string]$c.__RELPATH) { continue }
+                    $paths += [string]$b.__RELPATH
+                    $f = [string]$b.Filter -replace '^.*:', ''
+                    # Фильтр может быть общим с чужой подпиской - тогда его не трогаем.
+                    if ($f -and @($binds | Where-Object { ([string]$_.Filter -replace '^.*:', '') -eq $f }).Count -eq 1) { $paths += $f }
+                }
+                @{ Name = [string]$c.Name; Command = $cmd; Script = ($cls -eq 'ActiveScriptEventConsumer'); Ns = $ns; Paths = $paths; Bound = ($paths.Count -gt 1) }
+            }
+        }
+    }
+}
+
+function Test-SuspiciousCommand {
+    # Так команды прячут вирусы: запуск скрытого скрипта, загрузка из сети, файл во временной папке.
+    param([string]$Cmd)
+    return ($Cmd -match '(?i)-e(nc|ncodedcommand|c)?\s+[A-Za-z0-9+/=]{20,}|frombase64|downloadstring|downloadfile|invoke-expression|\biex\b|https?://|mshta|bitsadmin|certutil|regsvr32|wscript|cscript|\.(vbs|vbe|js|jse|hta)\b|-w(indowstyle)?\s+h|\\Temp\\|\\AppData\\|\\Users\\Public\\')
+}
+
+function Get-DiscordState {
+    # Что лежит в загрузочном файле Discord: clean | mod | bad. Заводской файл - одна строка.
+    param([string]$Text)
+    $t = ([string]$Text).Trim()
+    if ($t -match '^(?:[''"]use strict[''"];\s*)?module\.exports\s*=\s*require\([''"]\./core\.asar[''"]\);?$') { return 'clean' }
+    if ($t.Length -lt 3000 -and $t -match '(?i)betterdiscord' -and $t -notmatch '(?i)webhook|https?://|localstorage|token|eval\(|fromcharcode|atob\(') { return 'mod' }
+    return 'bad'
+}
+
 # ---------- Фон: проверка ----------
 
 function Invoke-RegistryScan {
@@ -156,6 +197,20 @@ function Invoke-RegistryScan {
     $ai = [string](Get-RegValue $win 'AppInit_DLLs')
     if ($ai.Trim() -and [int](Get-RegValue $win 'LoadAppInit_DLLs') -eq 1) {
         & $add 'danger' 'Библиотеки внедряются во все программы (AppInit_DLLs)' ('AppInit_DLLs = ' + $ai + ' - так работают и вирусы, и некоторые старые программы. Исправление выключает загрузку, список не удаляется.') 'Выключить' $false @(@{ T = 'setvalue'; K = $win; N = 'LoadAppInit_DLLs'; V = 0; Kind = 'DWord' })
+    }
+
+    # Подписки WMI
+    foreach ($w in @(Get-WmiAutoruns)) {
+        $evil = $w.Script -or (Test-SuspiciousCommand $w.Command)
+        $short = if ($w.Command.Length -gt 300) { $w.Command.Substring(0, 300) + '…' } else { $w.Command }
+        & $add 'danger' ('Скрытый автозапуск через WMI: ' + $w.Name) ($short + $(if (-not $w.Bound) { ' - сейчас не срабатывает' } elseif ($evil) { ' - так прячутся вирусы: в обычной автозагрузке этого не видно' } else { ' - так делают и некоторые программы производителей ПК, проверьте, знакомо ли вам это' })) 'Убрать' $evil @(@{ T = 'delwmi'; Ns = $w.Ns; Paths = @($w.Paths) })
+    }
+    # Discord: код для кражи аккаунта дописывают в файл, который запускается вместе с ним
+    foreach ($f in @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Discord*\app-*\modules\discord_desktop_core*\discord_desktop_core\index.js') -ErrorAction SilentlyContinue)) {
+        try { $st = Get-DiscordState ([System.IO.File]::ReadAllText($f.FullName)) } catch { continue }
+        if ($st -eq 'clean') { continue }
+        $txt = if ($st -eq 'mod') { ' - похоже на BetterDiscord. Если вы ставили его сами, оставьте как есть' } else { ' - в файле посторонний код, так крадут аккаунты. После исправления перезапустите Discord и смените пароль' }
+        & $add 'danger' $(if ($st -eq 'mod') { 'Discord изменён дополнением' } else { 'Файл Discord подменён' }) ($f.FullName + $txt) 'Вернуть' ($st -eq 'bad') @(@{ T = 'setfile'; F = $f.FullName; V = "module.exports = require('./core.asar');`n" })
     }
 
     # --- 2. Автозагрузка в никуда ---
@@ -276,7 +331,7 @@ function Invoke-RegistryFixes {
     $dir = Join-Path $BackupFolder ('registry-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
     $exported = @{}
-    $tasks = @()
+    $tasks = @(); $files = @()
     $n = 0; $ok = 0
     foreach ($it in @($Items)) {
         $good = $true
@@ -289,6 +344,24 @@ function Invoke-RegistryFixes {
                     [System.IO.File]::WriteAllText($f, [string]$xml, [System.Text.Encoding]::Unicode)
                     $tasks += @{ Path = $a.P; Name = $a.N; File = [System.IO.Path]::GetFileName($f) }
                     Unregister-ScheduledTask -TaskName $a.N -TaskPath $a.P -Confirm:$false -ErrorAction Stop
+                    continue
+                }
+                if ($a.T -eq 'delwmi') {
+                    # Сначала копия всех частей, потом удаление: связь, фильтр, команда.
+                    $objs = @($a.Paths | ForEach-Object { [wmi]('\\.\' + $a.Ns + ':' + $_) } | Where-Object { $_.__RELPATH })
+                    if (-not $objs.Count) { throw 'подписка не найдена' }
+                    $n++
+                    $mof = '#pragma namespace("\\\\.\\' + $a.Ns.Replace('\', '\\') + '")' + "`r`n" + ((@($objs | Sort-Object { $_.__CLASS -eq '__FilterToConsumerBinding' }) | ForEach-Object { $_.GetText('Mof') }) -join "`r`n")
+                    [System.IO.File]::WriteAllText((Join-Path $dir ('wmi-' + $n + '.mof')), $mof, [System.Text.Encoding]::Unicode)
+                    foreach ($o in @($objs | Sort-Object { $_.__CLASS -ne '__FilterToConsumerBinding' })) { $o.Delete() }
+                    continue
+                }
+                if ($a.T -eq 'setfile') {
+                    $n++
+                    $f = Join-Path $dir ('file-' + $n + '.bak')
+                    Copy-Item -LiteralPath $a.F -Destination $f -ErrorAction Stop
+                    $files += @{ Path = $a.F; File = [System.IO.Path]::GetFileName($f) }
+                    [System.IO.File]::WriteAllText($a.F, $a.V)
                     continue
                 }
                 if (-not (Test-Path -LiteralPath $a.K)) { continue }
@@ -313,19 +386,34 @@ function Invoke-RegistryFixes {
         if ($good) { $ok++; Write-Log ('Исправлено: ' + $it.Title) }
     }
     if ($tasks.Count) { ConvertTo-Json -InputObject @($tasks) -Depth 3 | Set-Content -LiteralPath (Join-Path $dir 'tasks.json') -Encoding UTF8 -ErrorAction SilentlyContinue }
+    if ($files.Count) { ConvertTo-Json -InputObject @($files) -Depth 3 | Set-Content -LiteralPath (Join-Path $dir 'files.json') -Encoding UTF8 -ErrorAction SilentlyContinue }
     Write-Log ('Исправлено ' + $ok + ' из ' + @($Items).Count + '. Копия: ' + $dir) 'ok'
     Add-History -Kind 'registry' -Name ('Реестр: исправлено ' + $ok + ' записей') -Detail ((@($Items) | ForEach-Object { $_.Title }) -join '; ') -Ref $dir
     return $ok
 }
 
 function Restore-RegistryBackup {
-    # Фон. Возвращает всё из папки копии: .reg и задачи планировщика.
+    # Фон. Возвращает всё из папки копии: .reg, подписки WMI, файлы и задачи планировщика.
     param([string]$Folder)
     if (-not (Test-Path -LiteralPath $Folder)) { Write-Log ('Папка копии не найдена: ' + $Folder) 'err'; return $false }
     $ok = $true
     foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Filter '*.reg' -ErrorAction SilentlyContinue | Sort-Object Name)) {
         $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('import "' + $f.FullName + '"') -TimeoutSec 60 -NoCancel -Quiet
         if ($r.Code -eq 0) { Write-Log ('Восстановлено: ' + $f.Name) } else { $ok = $false; Write-Log ('Не восстановлено: ' + $f.Name) 'warn' }
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Filter 'wmi-*.mof' -ErrorAction SilentlyContinue)) {
+        $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\wbem\mofcomp.exe') -Arguments ('"' + $f.FullName + '"') -TimeoutSec 60 -NoCancel -Quiet
+        if ($r.Code -eq 0) { Write-Log ('Подписка WMI возвращена: ' + $f.Name) } else { $ok = $false; Write-Log ('Подписка WMI не возвращена: ' + $f.Name) 'warn' }
+    }
+    $fj = Join-Path $Folder 'files.json'
+    if (Test-Path -LiteralPath $fj) {
+        try {
+            $saved = Get-Content -LiteralPath $fj -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            foreach ($t in $saved) {
+                try { Copy-Item -LiteralPath (Join-Path $Folder $t.File) -Destination $t.Path -Force -ErrorAction Stop; Write-Log ('Файл возвращён: ' + $t.Path) }
+                catch { $ok = $false; Write-Log ('Файл не возвращён: ' + $t.Path + ' - ' + $_.Exception.Message) 'warn' }
+            }
+        } catch { $ok = $false; Write-Log ('Список файлов не прочитан: ' + $_.Exception.Message) 'warn' }
     }
     $tj = Join-Path $Folder 'tasks.json'
     if (Test-Path -LiteralPath $tj) {
@@ -438,7 +526,7 @@ function Set-RegistryResult {
 function Update-RegistrySelection {
     $ui = $script:RgUi
     $sel = @($ui.Rows.Values | Where-Object { $_.Check.IsChecked })
-    $ui.Bar.Text.Text = [string]$sel.Count + ' выбрано · перед изменением каждый ключ сохраняется в .reg'
+    $ui.Bar.Text.Text = [string]$sel.Count + ' выбрано · перед изменением сохраняется копия'
     $ui.FixBtn.IsEnabled = $sel.Count -gt 0 -and -not $ui.Running
 }
 

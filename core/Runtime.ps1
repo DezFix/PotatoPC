@@ -143,6 +143,7 @@ function Stop-BgTask {
     try { if ('PotatoBench' -as [type]) { [PotatoBench]::Cancel = $true } } catch {}
     try { if ('PotatoNet' -as [type]) { [PotatoNet]::Cancel = $true } } catch {}
     try { if ('PotatoDisk' -as [type]) { [PotatoDisk]::Cancel = $true } } catch {}
+    try { if ('PotatoDup' -as [type]) { [PotatoDup]::Cancel = $true } } catch {}
     try { if ($Job.ChildPid -gt 0) { Stop-ProcessTree -TargetPid $Job.ChildPid } } catch {}
 }
 
