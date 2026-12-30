@@ -74,6 +74,19 @@ Describe 'Плагины' {
         $bad = foreach ($u in @($Plugins | Where-Object { $_.IsUndo -and $_.UndoFor.Count })) { foreach ($c in $u.UndoFor) { if ($cats -notcontains $c) { $u.Id + ' -> ' + $c } } }
         $bad | Should -BeNullOrEmpty
     }
+    It 'твик не предлагается там, где он мешает: домен, ноутбук, не та Windows' {
+        $pc = @{ Laptop = $false; Managed = $false }
+        Get-PluginBlockReason -Tags '2,nodomain,nolaptop' -Facts $pc -WindowsMajor 10 | Should -Be ''
+        Get-PluginBlockReason -Tags '1,win11' -Facts $pc -WindowsMajor 10 | Should -Match 'Windows 11'
+        Get-PluginBlockReason -Tags '2,nodomain' -Facts @{ Laptop = $false; Managed = $true } -WindowsMajor 11 | Should -Match 'организация'
+        Get-PluginBlockReason -Tags '2,nolaptop' -Facts @{ Laptop = $true; Managed = $false } -WindowsMajor 11 | Should -Match 'ноутбук'
+        Get-PluginBlockReason -Tags '1' -Facts @{ Laptop = $true; Managed = $true } -WindowsMajor 10 | Should -Be ''
+    }
+    It 'пресет «Офис» не удаляет почту, пресеты не отключают изоляцию ядра' {
+        $mail = foreach ($p in @($Plugins | Where-Object { $_.Presets -contains 'office' })) { if ([System.IO.File]::ReadAllText($p.Path) -match 'OutlookForWindows|windowscommunicationsapps') { $p.Id } }
+        $mail | Should -BeNullOrEmpty
+        @($Plugins | Where-Object { $_.FileName -eq '16_no_vbs.ps1' })[0].Presets.Count | Should -Be 0
+    }
     It 'все плагины из поставки отмечены как доверенные' {
         @($Plugins | Where-Object { -not $_.Trusted }).Id | Should -BeNullOrEmpty
     }

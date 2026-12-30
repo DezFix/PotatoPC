@@ -133,8 +133,13 @@ function Initialize-TweakList {
             if (-not $p.Trusted) { $right += New-Badge 'Сторонний плагин' 'info' }
             if ($p.Win11Only) {
                 $w11 = New-Badge 'Windows 11' 'info'
-                $w11.ToolTip = if ($p.Applicable) { 'Твик только для Windows 11' } else { 'Твик только для Windows 11 - на этой системе недоступен' }
+                $w11.ToolTip = 'Твик только для Windows 11'
                 $right += $w11
+            }
+            if (-not $p.Applicable) {
+                $nb = New-Badge 'Недоступно' 'info'
+                $nb.ToolTip = $p.BlockReason
+                $right += $nb
             }
             foreach ($pr in $p.Presets) { if ($script:PresetInfo.Contains($pr)) { $right += New-OutlineChip $script:PresetInfo[$pr].Title } }
             if (@($p.Presets).Count -eq 0) {
@@ -255,7 +260,9 @@ function Start-TweakApply {
     $reboot = [bool]$ui.RebootChk.IsChecked
     $off = [bool]$ui.PowerOff
     if ($reboot) { $msg += "`n`nПосле выполнения компьютер " + $(if ($off) { 'выключится' } else { 'перезагрузится' }) + ' (даже если будут ошибки).' }
-    if (-not (Show-Confirm -Message $msg -Title 'Применение твиков' -Warning:([bool]$third.Count))) { return }
+    $other = Get-OtherUserWarning
+    if ($other) { $msg = $other + "`n`n" + $msg }
+    if (-not (Show-Confirm -Message $msg -Title 'Применение твиков' -Warning:([bool]($third.Count -or $other)))) { return }
     $ui.Running = $true
     Update-TweakSelection
     Start-BgTask -Name 'Применение твиков' -Vars @{ Sel = $sel; Rp = [bool]$ui.RpChk.IsChecked; Reboot = $reboot; PowerOff = $off } -Script {
@@ -412,7 +419,7 @@ function Import-TweakSet {
     Update-TweakSelection
     Write-Log ('Набор загружен: отмечено ' + $n + ' твиков. Проверьте список и нажмите «Применить».') 'ok'
     $msg = 'Отмечено твиков: ' + $n + '. Проверьте список и нажмите «Применить».'
-    if ($na.Count) { $msg += "`n`nНе подходят для этой Windows:`n  • " + ($na -join "`n  • ") }
+    if ($na.Count) { $msg += "`n`nНе подходят для этого ПК:`n  • " + ($na -join "`n  • ") }
     if ($missing.Count) { $msg += "`n`nНет в этой версии PotatoPC (пропущены):`n  • " + ($missing -join "`n  • ") }
     if ($na.Count -or $missing.Count) { Show-Info -Message $msg -Title 'Набор твиков' }
 }

@@ -27,6 +27,12 @@ try {
     $data = Get-FirstSnapshot 'uac-*.json'
     if (-not $data) { Write-Output "[=] Снимка нет - UAC оставляю включённым."; exit 0 }
     Set-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name "EnableLUA" -Value ([int]$data.EnableLUA) -Type DWord -Force
+    if ($data.Silent) {
+        $sys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+        Set-ItemProperty -LiteralPath $sys -Name "ConsentPromptBehaviorAdmin" -Value ([int]$data.Consent) -Type DWord -Force
+        if ($null -ne $data.Secure) { Set-ItemProperty -LiteralPath $sys -Name "PromptOnSecureDesktop" -Value ([int]$data.Secure) -Type DWord -Force }
+        else { Del-Prop $sys "PromptOnSecureDesktop" }
+    }
     Clear-Snapshots "uac-*.json"
     Write-Output "[OK] UAC возвращён. Перезагрузись."
     exit 0

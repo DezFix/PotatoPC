@@ -1,5 +1,5 @@
 ﻿# NAME: Удалить встроенные приложения (Bloatware)
-# DESC: Погода, Новости, Карты, Solitaire, Skype, Office Hub, Clipchamp, Dev Home, «Семья», личный чат Teams и др. Ножницы, Часы и «Связь с телефоном» не трогает. Есть откат
+# DESC: Погода, Новости, Карты, Solitaire, Skype, Кортана, Office Hub, Clipchamp, Dev Home, «Семья», «Люди», «Кино и ТВ», 3D-программы, «Техническая поддержка», личный чат Teams. Почту, OneNote, медиаплеер и диктофон не трогает. Есть откат
 # TAGS: 2
 # ICON: 🗑️
 # PRESET: potato,office,game
@@ -14,13 +14,12 @@ try {
     # Game Bar, а про обратное в откате не было ни слова.
     $apps = @(
         "Microsoft.3DBuilder","Microsoft.GetHelp",
-        "Microsoft.ZuneMusic","Microsoft.ZuneVideo","Microsoft.windowscommunicationsapps",
+        "Microsoft.ZuneVideo",
         "Microsoft.BingWeather","Microsoft.Getstarted","Microsoft.Microsoft3DViewer",
         "Microsoft.MicrosoftOfficeHub","Microsoft.MicrosoftSolitaireCollection",
-        "Microsoft.MixedReality.Portal","Microsoft.Office.OneNote","Microsoft.OutlookForWindows",
+        "Microsoft.MixedReality.Portal",
         "Microsoft.People","Microsoft.SkypeApp","Microsoft.Wallet",
         "Microsoft.WindowsFeedbackHub","Microsoft.WindowsMaps",
-        "Microsoft.WindowsSoundRecorder",
         "Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10",
         "Clipchamp.Clipchamp","Microsoft.BingSearch","Microsoft.Windows.DevHome","MicrosoftCorporationII.MicrosoftFamily","MicrosoftTeams"
     )

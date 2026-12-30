@@ -1,8 +1,7 @@
 ﻿# NAME: Отключить изоляцию ядра (VBS и «Целостность памяти»)
-# DESC: В Win11 включена по умолчанию и съедает 5-15% FPS, а на старых процессорах тормозит всю систему. Минус: слабее защита от вредоносных драйверов, в «Безопасности Windows» будет предупреждение. Нужна перезагрузка
+# DESC: В Win11 включена по умолчанию и съедает 5-15% FPS, а на старых процессорах тормозит всю систему. Минус: слабее защита от вредоносных драйверов, в «Безопасности Windows» будет предупреждение. Поэтому не входит в пресеты - решайте сами. Нужна перезагрузка
 # TAGS: 3
 # ICON: cpu
-# PRESET: potato,game
 # CHECK: (Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' 0) -and (Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' 'EnableVirtualizationBasedSecurity' 0)
 
 #Requires -RunAsAdministrator

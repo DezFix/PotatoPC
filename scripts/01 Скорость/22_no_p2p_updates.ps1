@@ -1,9 +1,9 @@
-﻿# NAME: Не раздавать обновления другим ПК
-# DESC: Оптимизация доставки качает и раздаёт обновления по сети как торрент - грузит интернет, диск и процессор. Оставляем только загрузку с серверов Microsoft
-# TAGS: 1
+﻿# NAME: Не раздавать обновления через интернет
+# DESC: Windows может раздавать обновления чужим ПК в интернете, как торрент. Оставляем обмен только внутри своей сети: в офисе обновление скачивается из интернета меньше раз. В домене недоступен
+# TAGS: 1,nodomain
 # ICON: network
 # PRESET: potato,office,game
-# CHECK: Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0
+# CHECK: Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 1
 
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
@@ -39,9 +39,9 @@ function Save-Snapshot([string]$Kind, $Data) {
 try {
     $k = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"
     Save-Snapshot 'p2pupdates' @(Get-RegState @(,@($k, 'DODownloadMode')))
-    # 0 - только HTTP с серверов Microsoft, без обмена с другими ПК.
-    Set-Reg $k 'DODownloadMode' 0
-    Write-Output "[OK] Обмен обновлениями с другими ПК выключен."
+    # 1 - серверы Microsoft и ПК за тем же роутером; 3 (бывает в Windows) - ещё и чужие ПК в интернете.
+    Set-Reg $k 'DODownloadMode' 1
+    Write-Output "[OK] Обновления раздаются только внутри своей сети."
     exit 0
 } catch {
     Write-Output ("[X] Ошибка: " + $_)

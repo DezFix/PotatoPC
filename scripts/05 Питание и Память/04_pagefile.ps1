@@ -1,8 +1,9 @@
 ﻿# NAME: Файл подкачки pagefile.sys (если мало RAM)
-# DESC: Ставит фиксированный pagefile 4–12 ГБ по размеру RAM на C:. Лечит вылеты «не хватает памяти». Нужна перезагрузка
+# DESC: Сразу выделяет 4–12 ГБ на C: по размеру RAM и разрешает файлу расти дальше (до 12–24 ГБ). Лечит вылеты «не хватает памяти». Нужна перезагрузка
 # TAGS: 2
 # ICON: 💾
 # PRESET: potato
+# CHECK: @(Get-CimInstance Win32_PageFileSetting -ErrorAction Stop | Where-Object { $_.Name -ieq 'C:\pagefile.sys' -and $_.InitialSize -ge 4096 -and $_.MaximumSize -gt $_.InitialSize }).Count -gt 0
 
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
@@ -24,7 +25,10 @@ try {
     # меньше подкачки, чем на 6 ГБ - вопреки и DESC, и смыслу скрипта.
     else { $SizeMB = [math]::Min(12288, ([int]($ramMB / 2 / 1024) * 1024)) }
 
-    if ($cur -and [int]$cur.InitialSize -eq $SizeMB -and [int]$cur.MaximumSize -eq $SizeMB) {
+    # Потолок выше начального размера: с жёстким пределом на 4 ГБ RAM программы падали
+    # раньше, чем с автоматическим файлом Windows, который умеет расти.
+    $MaxMB = [math]::Max($SizeMB * 2, [math]::Min(24576, $ramMB * 3))
+    if ($cur -and [int]$cur.InitialSize -eq $SizeMB -and [int]$cur.MaximumSize -eq $MaxMB) {
         Write-Output "[=] Уже настроено, ничего не меняю."
         exit 0
     }
@@ -53,19 +57,19 @@ try {
         Write-Output ("[X] Мало места на C: свободно " + $freeMB + " МБ, надо " + ($SizeMB + 10240))
         exit 1
     }
-    Write-Output ("[*] Ставлю файл подкачки: " + $SizeMB + " МБ")
+    Write-Output ("[*] Ставлю файл подкачки: " + $SizeMB + " МБ, при нехватке вырастет до " + $MaxMB + " МБ")
 
     try {
         if ($oldAutomatic) {
             Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $false } -ErrorAction Stop
         }
         if ($cur) {
-            Set-CimInstance -InputObject $cur -Property @{ InitialSize = [uint32]$SizeMB; MaximumSize = [uint32]$SizeMB } -ErrorAction Stop
+            Set-CimInstance -InputObject $cur -Property @{ InitialSize = [uint32]$SizeMB; MaximumSize = [uint32]$MaxMB } -ErrorAction Stop
         } else {
-            New-CimInstance -ClassName Win32_PageFileSetting -Property @{ Name = "C:\pagefile.sys"; InitialSize = [uint32]$SizeMB; MaximumSize = [uint32]$SizeMB } -ErrorAction Stop | Out-Null
+            New-CimInstance -ClassName Win32_PageFileSetting -Property @{ Name = "C:\pagefile.sys"; InitialSize = [uint32]$SizeMB; MaximumSize = [uint32]$MaxMB } -ErrorAction Stop | Out-Null
         }
         $after = @(Get-CimInstance Win32_PageFileSetting -ErrorAction Stop | Where-Object { $_.Name -ieq 'C:\pagefile.sys' })
-        if ($after.Count -ne 1 -or [int]$after[0].InitialSize -ne $SizeMB -or [int]$after[0].MaximumSize -ne $SizeMB) {
+        if ($after.Count -ne 1 -or [int]$after[0].InitialSize -ne $SizeMB -or [int]$after[0].MaximumSize -ne $MaxMB) {
             throw "CIM не подтвердил настройки pagefile"
         }
     } catch {

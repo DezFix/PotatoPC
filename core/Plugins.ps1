@@ -3,11 +3,12 @@
 # Плагин = .ps1 в scripts\<NN Раздел>\NN_имя.ps1 с шапкой из комментариев:
 #   # NAME:    название в списке
 #   # DESC:    короткое описание
-#   # TAGS:    1|2|3 (безопасно / осторожно / рискованно), win11 - только Windows 11
+#   # TAGS:    1|2|3 (безопасно / осторожно / рискованно), win11 - только Windows 11,
+#              nodomain - не для ПК в домене или с WSUS, nolaptop - не для ноутбуков
 #   # ICON:    эмодзи или имя значка (bolt, broom, shield...)
 #   # PRESET:  potato,office,game - в какие пресеты входит
 #   # CHECK:   (необязательно) выражение PowerShell; $true = твик уже применён.
-#              Есть помощник Test-Reg 'HKCU:\...' 'Имя' значение
+#              Есть помощники Test-Reg 'HKCU:\...' 'Имя' значение и Test-UacOn
 #   # UNDO:    (необязательно) путь к своему скрипту отката относительно scripts\
 #   # UNDOFOR: (необязательно) номер раздела для отката, лежащего вне папки «Откат»
 #   # TIMEOUT: (необязательно) секунд на выполнение, по умолчанию 300
@@ -83,10 +84,38 @@ function Test-FileInManifest {
     } catch { return $false }
 }
 
+function Get-PcFacts {
+    # Ноутбук ли это и управляет ли им организация. Один запрос на поток.
+    if ($script:PcFacts) { return $script:PcFacts }
+    $f = @{ Laptop = $false; Managed = $false }
+    try {
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        $f.Laptop = ([int]$cs.PCSystemType -eq 2)
+        $f.Managed = [bool]$cs.PartOfDomain
+    } catch {}
+    if (-not $f.Laptop) {
+        # Батарею показывает и ИБП по USB, поэтому смотрим на корпус, а не на неё.
+        try { $f.Laptop = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes | Where-Object { @(8, 9, 10, 14, 30, 31, 32) -contains [int]$_ }).Count -gt 0 } catch {}
+    }
+    if (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'UseWUServer' 1) { $f.Managed = $true }
+    $script:PcFacts = $f
+    return $f
+}
+
+function Get-PluginBlockReason {
+    # Почему твик нельзя применить на этом ПК; пустая строка - можно.
+    param([string]$Tags, $Facts, [int]$WindowsMajor)
+    if ($Tags -match '(?i)win11' -and $WindowsMajor -lt 11) { return 'Твик только для Windows 11 - на этой системе недоступен' }
+    if ($Tags -match '(?i)nodomain' -and $Facts.Managed) { return 'Обновлениями этого ПК управляет организация (домен или WSUS) - твик помешал бы её настройкам' }
+    if ($Tags -match '(?i)nolaptop' -and $Facts.Laptop) { return 'Не для ноутбуков: без гибернации при севшей батарее пропадёт несохранённая работа' }
+    return ''
+}
+
 function Get-Plugins {
     param([switch]$Force)
     if ($script:PluginCache -and -not $Force) { return $script:PluginCache }
     $list = New-Object System.Collections.ArrayList
+    $facts = Get-PcFacts
     if (-not (Test-Path -LiteralPath $ScriptsFolder)) { $script:PluginCache = @(); return @() }
     # Папки на «_» - не твики (например, _fixes: разовые починки для вкладки «Ремонт», _workshop: «Мастерская»).
     $files = @(Get-ChildItem -LiteralPath $ScriptsFolder -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue |
@@ -115,6 +144,7 @@ function Get-Plugins {
         $presets = @()
         if ($h['PRESET']) { $presets = @(([string]$h['PRESET']).Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }) }
         $rel = $f.FullName.Substring($ScriptsFolder.Length).TrimStart('\')
+        $block = Get-PluginBlockReason -Tags $tags -Facts $facts -WindowsMajor $WindowsMajorVersion
         $name = [string]$h['NAME']
         if (-not $name) { $name = ($f.BaseName -replace '^\d+_', '' -replace '_', ' ') }
         [void]$list.Add([pscustomobject]@{
@@ -138,7 +168,8 @@ function Get-Plugins {
             Category  = $catName
             Num       = $num
             Trusted   = (Test-FileInManifest -Path $f.FullName)
-            Applicable = -not (($tags -match '(?i)win11') -and $WindowsMajorVersion -lt 11)
+            Applicable = (-not $block)
+            BlockReason = $block
         })
     }
     # Твик -> его откат: тот же файл в подпапке «Откат» раздела или путь из # UNDO:.
@@ -162,6 +193,13 @@ function Test-Reg {
         if ($Value -is [int] -or $Value -is [long]) { return ([long]$v -eq [long]$Value) }
         return ([string]$v -eq [string]$Value)
     } catch { return $false }
+}
+
+function Test-UacOn {
+    # Ползунок UAC на «Никогда не уведомлять» оставляет EnableLUA=1, но пишет
+    # ConsentPromptBehaviorAdmin=0: программы получают права администратора молча.
+    $k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+    return ((Test-Reg $k 'EnableLUA' 1) -and -not (Test-Reg $k 'ConsentPromptBehaviorAdmin' 0))
 }
 
 function Get-PluginStates {

@@ -13,11 +13,11 @@ function Del-Prop($Path, $Name) {
 try {
     # Ровно тот список, который удаляет твик.
     $names = @(
-        "Microsoft.3DBuilder","Microsoft.GetHelp","Microsoft.ZuneMusic","Microsoft.ZuneVideo","Microsoft.windowscommunicationsapps",
+        "Microsoft.3DBuilder","Microsoft.GetHelp","Microsoft.ZuneVideo",
         "Microsoft.BingWeather","Microsoft.Getstarted","Microsoft.Microsoft3DViewer","Microsoft.MicrosoftOfficeHub",
-        "Microsoft.MicrosoftSolitaireCollection","Microsoft.MixedReality.Portal","Microsoft.Office.OneNote","Microsoft.OutlookForWindows",
+        "Microsoft.MicrosoftSolitaireCollection","Microsoft.MixedReality.Portal",
         "Microsoft.People","Microsoft.SkypeApp","Microsoft.Wallet","Microsoft.WindowsFeedbackHub","Microsoft.WindowsMaps",
-        "Microsoft.WindowsSoundRecorder","Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10",
+        "Microsoft.BingNews","Microsoft.NewsAndInterests","Microsoft.549981C3F5F10",
         "Clipchamp.Clipchamp","Microsoft.BingSearch","Microsoft.Windows.DevHome","MicrosoftCorporationII.MicrosoftFamily","MicrosoftTeams"
     )
     $n = 0; $err = 0

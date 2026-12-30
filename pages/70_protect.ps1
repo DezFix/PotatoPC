@@ -27,7 +27,7 @@ function Get-SecurityState {
     } catch {}
     $c = @()
     try { $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled }); $c += @{ Id = 'fw'; Title = 'Брандмауэр'; Ok = ($off.Count -eq 0); Detail = $(if ($off.Count) { 'выключен: ' + (($off | ForEach-Object { $_.Name }) -join ', ') } else { 'включён для всех сетей' }); Plugin = '01_firewall_on' } } catch {}
-    $c += @{ Id = 'uac'; Title = 'Контроль учётных записей (UAC)'; Ok = (Test-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA' 1); Detail = 'запрос подтверждения перед изменениями системы'; Plugin = '03_uac_on' }
+    $c += @{ Id = 'uac'; Title = 'Контроль учётных записей (UAC)'; Ok = (Test-UacOn); Detail = 'запрос подтверждения перед изменениями системы'; Plugin = '03_uac_on' }
     $c += @{ Id = 'autorun'; Title = 'Автозапуск с флешек выключен'; Ok = (Test-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun' 255); Detail = 'частый путь заражения через USB'; Plugin = '05_no_autorun' }
     try { $c += @{ Id = 'smb1'; Title = 'Устаревший SMBv1 выключен'; Ok = (Test-Smb1Off); Detail = 'через него распространялся WannaCry'; Plugin = '07_smb1_off' } } catch {}
     try { $rdp = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -ErrorAction Stop).fDenyTSConnections; $c += @{ Id = 'rdp'; Title = 'Удалённый рабочий стол закрыт'; Ok = ($rdp -eq 1); Detail = 'если не пользуетесь - держите закрытым'; Plugin = '' } } catch {}

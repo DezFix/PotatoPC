@@ -13,6 +13,7 @@ function Del-Prop($Path, $Name) {
 try {
     Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications" "GlobalUserDisabled"
     Del-Prop "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search" "BackgroundAppGlobalToggle"
+    Del-Prop "HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" "LetAppsRunInBackground"
     Write-Output "[OK] Фоновая работа разрешена. Перезайди в систему."
     exit 0
 } catch {

@@ -1,6 +1,6 @@
 ﻿# NAME: Удалить файл гибернации hiberfil.sys (освободить ГБ)
-# DESC: powercfg /hibernate off: удаляет hiberfil.sys (около 40% объёма RAM). Пропадут гибернация и быстрый запуск. Есть откат
-# TAGS: 2
+# DESC: powercfg /hibernate off: удаляет hiberfil.sys (около 40% объёма RAM). Пропадут гибернация и быстрый запуск. На ноутбуке недоступно: при севшей батарее пропала бы открытая работа. Есть откат
+# TAGS: 2,nolaptop
 # ICON: 💽
 # PRESET: potato
 # CHECK: -not (Test-Path -LiteralPath (Join-Path $env:SystemDrive 'hiberfil.sys'))

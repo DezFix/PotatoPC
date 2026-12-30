@@ -1,6 +1,6 @@
 ﻿# NAME: Отложить крупные обновления Windows на год
-# DESC: Обновления безопасности приходят как обычно, а переход на новую версию Windows откладывается на 365 дней. Работает в Pro/Enterprise; в Home Windows правило игнорирует
-# TAGS: 2
+# DESC: Обновления безопасности приходят как обычно, а переход на новую версию Windows откладывается на 365 дней. Работает в Pro/Enterprise; в Home Windows правило игнорирует. В домене и с WSUS недоступен: там обновлениями управляет организация
+# TAGS: 2,nodomain
 # ICON: 🛡️
 # PRESET: potato,office
 # CHECK: Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'DeferFeatureUpdatesPeriodInDays' 365

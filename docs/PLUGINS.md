@@ -39,7 +39,7 @@ try {
 |---|---|---|
 | `NAME` | yes | Name in the list |
 | `DESC` | yes | One line: what it does and what it may break |
-| `TAGS` | yes | `1` is safe, `2` is careful, `3` is risky. Add `win11` if the tweak is only for Windows 11 |
+| `TAGS` | yes | `1` is safe, `2` is careful, `3` is risky. Add `win11` if the tweak is only for Windows 11, `nodomain` if it must not run on PCs in a domain or with WSUS, `nolaptop` if it is not for laptops |
 | `ICON` | no | Icon name: `bolt`, `broom`, `shield`, `eye`, `mem`, `disk`, `power`, `plug`, `lock`… Without it, the icon of the section is used |
 | `PRESET` | no | Presets it belongs to: `potato`, `office`, `game`, separated by commas |
 | `CHECK` | no | PowerShell expression: `$true` if the tweak is already applied. Helper: `Test-Reg 'HKCU:\Path' 'Name' value` |

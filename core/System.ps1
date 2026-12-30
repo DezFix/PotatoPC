@@ -59,6 +59,28 @@ function Get-SystemSummary {
     return $s
 }
 
+function Get-DesktopUser {
+    # Чей рабочий стол открыт в этом сеансе: владелец explorer.exe. $null - не узнать.
+    try {
+        $sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter ("Name='explorer.exe' AND SessionId=" + $sid) -ErrorAction Stop)) {
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction Stop
+            if (-not $o.Sid) { continue }
+            $n = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction SilentlyContinue
+            return @{ Sid = [string]$o.Sid; Name = $(if ($n -and $n.User) { [string]$n.User } else { [string]$o.Sid }) }
+        }
+    } catch {}
+    return $null
+}
+
+function Get-OtherUserWarning {
+    # Обычный сотрудник вошёл в Windows, а в окне UAC ввели пароль администратора: PotatoPC
+    # работает от администратора, и всё из HKCU запишется ему, а не сотруднику.
+    param($Desktop = (Get-DesktopUser), $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $Desktop -or $Desktop.Sid -eq [string]$Me.User) { return '' }
+    return ('ВНИМАНИЕ: в Windows вошёл «' + $Desktop.Name + '», а PotatoPC запущен от «' + $Me.Name + '». Личные настройки (Пуск, Проводник, реклама, эффекты, мышь) применятся к «' + $Me.Name + '», а не к «' + $Desktop.Name + '». Общие настройки ПК применятся как обычно. Чтобы настроить всё, временно дайте «' + $Desktop.Name + '» права администратора и запустите PotatoPC из этой учётной записи.')
+}
+
 function Get-BootTimeSec {
     # Время последней загрузки из журнала Diagnostics-Performance (событие 100).
     try {
@@ -462,8 +484,7 @@ function Get-HealthChecks {
     if ($av.Ok) { Add-Check 'security' 'ok' ($av.Title) ($av.Detail) '' 30 }
     else { Add-Check 'security' 'bad' ($av.Title) ($av.Detail) 'protect' 30 }
     try {
-        $lua = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction Stop).EnableLUA
-        if ([int]$lua -ne 1) { Add-Check 'security' 'bad' 'Контроль учётных записей (UAC) выключен' 'Любая программа получает права администратора молча' 'tweaks:08' 20 }
+        if (-not (Test-UacOn)) { Add-Check 'security' 'bad' 'Контроль учётных записей (UAC) выключен' 'Любая программа получает права администратора молча' 'tweaks:08' 20 }
     } catch {}
     if (-not (Test-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoDriveTypeAutoRun' 255)) {
         Add-Check 'security' 'warn' 'Автозапуск с флешек включён' 'Так распространяются вирусы с USB' 'tweaks:08' 10
