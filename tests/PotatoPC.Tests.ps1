@@ -87,6 +87,15 @@ Describe 'Плагины' {
         $mail | Should -BeNullOrEmpty
         @($Plugins | Where-Object { $_.FileName -eq '16_no_vbs.ps1' })[0].Presets.Count | Should -Be 0
     }
+    It 'защита LSA: мешают только файлы, которые грузит lsass.exe' {
+        $lsaPath = @($Plugins | Where-Object { $_.FileName -eq '09_lsa_protection.ps1' -and -not $_.IsUndo })[0].Path
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($lsaPath, [ref]$null, [ref]$null)
+        . ([scriptblock]::Create($ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Get-LsaBlockedFiles' }, $true).Extent.Text))
+        $tpl = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData><Data Name='FileNameBuffer'>\Device\V4\Windows\System32\{0}</Data><Data Name='ProcessNameBuffer'>\Device\V4\{1}</Data></EventData></Event>"
+        $evs = @(($tpl -f 'card.dll', 'Windows\System32\lsass.exe'), ($tpl -f 'card.dll', 'Windows\System32\lsass.exe'), ($tpl -f 'nv.dll', 'Apps\browser.exe'))
+        @(Get-LsaBlockedFiles $evs) | Should -Be 'card.dll'
+        @(Get-LsaBlockedFiles @()).Count | Should -Be 0
+    }
     It 'все плагины из поставки отмечены как доверенные' {
         @($Plugins | Where-Object { -not $_.Trusted }).Id | Should -BeNullOrEmpty
     }
