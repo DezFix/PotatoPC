@@ -10,7 +10,7 @@ function Get-RepairTools {
     return @(
         @{ Id = 'sound'; Title = 'Починить звук'; Desc = 'Запускает службы звука, включает отключённое устройство, перезапускает драйвер с ошибкой, снимает «без звука» и нулевую громкость'; Icon = 'sound' }
         @{ Id = 'sfcdism'; Title = 'Проверить и починить системные файлы'; Desc = 'DISM восстанавливает хранилище компонентов, затем SFC чинит файлы Windows'; Icon = 'shield'; Long = $true }
-        @{ Id = 'chkdsk'; Title = 'Проверить диск ' + $env:SystemDrive; Desc = 'Поиск ошибок файловой системы без перезагрузки (chkdsk /scan)'; Icon = 'disk' }
+        @{ Id = 'chkdsk'; Title = 'Проверить диск ' + $env:SystemDrive; Desc = 'Поиск ошибок файловой системы без перезагрузки (chkdsk /scan). Заодно проверит другие диски, на которых Windows находила ошибки'; Icon = 'disk' }
         @{ Id = 'chkdskboot'; Title = 'Исправить диск при перезагрузке'; Desc = 'Если проверка нашла ошибки: исправление выполнится при следующем включении'; Icon = 'power'; Reboot = $true }
         @{ Id = 'net'; Title = 'Сбросить настройки сети'; Desc = 'Winsock, TCP/IP и кэш DNS - когда интернет «есть, но не работает»'; Icon = 'network'; Reboot = $true }
         @{ Id = 'wurestore'; Title = 'Вернуть вырезанный Центр обновления'; Desc = 'Когда обновления «вырезали» сборкой или оптимизатором: снимает политики и вечную паузу, разблокирует hosts, брандмауэр и запуск программ обновления, возвращает службы (удалённые создаёт заново), сбрасывает кэш. Копия реестра - в «Истории»'; Icon = 'refresh'; Reboot = $true }
@@ -77,10 +77,33 @@ function Get-WuServiceDefaults {
     )
 }
 
+function Get-NtfsErrorDrives {
+    # Буквы дисков, на которых Windows находила ошибки файловой системы за последние 30 дней.
+    # Записи «том исправен» (уровень «Сведения») не считаются.
+    $out = @()
+    foreach ($prov in @('Ntfs', 'Microsoft-Windows-Ntfs')) {
+        try {
+            foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = $prov; Id = 55, 98; Level = 1, 2, 3; StartTime = (Get-Date).AddDays(-30) } -MaxEvents 200 -ErrorAction Stop)) {
+                $n = ([string]$e.Properties[0].Value).Trim().TrimEnd('\').ToUpperInvariant()
+                if ($n -match '^[A-Z]:$' -and $out -notcontains $n) { $out += $n }
+            }
+        } catch {}
+    }
+    # Без запятой: вызывать как @(Get-NtfsErrorDrives).
+    return $out
+}
+
+function Test-DriveReady {
+    param([string]$Drive)
+    try { return (New-Object System.IO.DriveInfo ($Drive.Substring(0, 1))).IsReady } catch { return $false }
+}
+
 function Get-WuPolicyBlocks {
     # Значения, которые выключают обновления. Value = $null - блокирует любое значение.
     $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
-    return @(
+    # В организации (домен или свой сервер обновлений WSUS) эти политики ставит администратор - это не поломка.
+    $org = (Get-PcFacts).Managed
+    return @(@(
         @{ Key = $wu; Name = 'DisableWindowsUpdateAccess'; Value = $null }
         @{ Key = $wu; Name = 'DoNotConnectToWindowsUpdateInternetLocations'; Value = $null }
         @{ Key = $wu; Name = 'SetDisableUXWUAccess'; Value = $null }
@@ -94,7 +117,7 @@ function Get-WuPolicyBlocks {
         @{ Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; Name = 'NoWindowsUpdate'; Value = 1 }
         @{ Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate'; Name = 'DisableWindowsUpdateAccess'; Value = 1 }
         @{ Key = 'HKLM:\SYSTEM\Internet Communication Management\Internet Communication'; Name = 'DisableWindowsUpdateAccess'; Value = 1 }
-    )
+    ) | Where-Object { -not $org -or -not $_.Key.StartsWith($wu) })
 }
 
 # Функции, а не переменные: фоновые задачи не видят $script:-переменных.
@@ -122,11 +145,11 @@ function Get-WuBlockers {
         if ($null -eq $v) { continue }
         if ($null -eq $p.Value -or [string]$v -eq [string]$p.Value) {
             if ($p.Name -eq 'DisableWindowsUpdateAccess' -and [string]$v -eq '0') { continue }
-            & $add 'policy' ('политика ' + $p.Name)
+            & $add 'policy' ('политика ' + $p.Name + $(if ($p.Name -eq 'WUServer') { ' (' + $v + ')' } else { '' }))
         }
     }
     $spv = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name SettingsPageVisibility -ErrorAction SilentlyContinue).SettingsPageVisibility
-    if ($spv -and [string]$spv -match '(?i)hide:.*windowsupdate') { & $add 'policy' 'страница «Обновление» скрыта из Параметров' }
+    if ($spv -and -not (Get-PcFacts).Managed -and [string]$spv -match '(?i)hide:.*windowsupdate') { & $add 'policy' 'страница «Обновление» скрыта из Параметров' }
     $ux = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' -ErrorAction SilentlyContinue
     if ($ux -and $ux.PauseUpdatesExpiryTime) {
         try { if ([datetime]::Parse([string]$ux.PauseUpdatesExpiryTime).ToUniversalTime() -gt (Get-Date).ToUniversalTime().AddDays(40)) { & $add 'pause' 'обновления поставлены на паузу на годы вперёд' } } catch {}
@@ -161,6 +184,7 @@ function Repair-WindowsUpdateBlocks {
     if (@($found | Where-Object { $_.Kind -eq 'files' }).Count) {
         Write-Log ('Из Windows удалены файлы обновлений (' + (($found | Where-Object { $_.Kind -eq 'files' } | ForEach-Object { $_.Text }) -join ', ') + '). Без них службы не заработают: нужна переустановка «поверх» с флешки или ISO с сохранением файлов и программ.') 'err'
     }
+    if ((Get-PcFacts).Managed) { Write-Log 'Обновлениями управляет организация (домен или WSUS): её политики и сервер обновлений не трогаю' 'warn' }
     [void](New-RestorePoint -Description 'PotatoPC: перед восстановлением Центра обновления')
     $dir = Join-Path $BackupFolder ('wurestore-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -188,7 +212,7 @@ function Repair-WindowsUpdateBlocks {
     }
     $ek = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
     $spv = [string](Get-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -ErrorAction SilentlyContinue).SettingsPageVisibility
-    if ($spv -match '(?i)^hide:') {
+    if ($spv -match '(?i)^hide:' -and -not (Get-PcFacts).Managed) {
         $left = @($spv.Substring(5).Split(';') | Where-Object { $_ -and $_ -notmatch '(?i)windowsupdate|windowsinsider|delivery-optimization' })
         if ($left.Count) { Set-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -Value ('hide:' + ($left -join ';')) } else { Remove-ItemProperty -LiteralPath $ek -Name SettingsPageVisibility -ErrorAction SilentlyContinue }
         Write-Log 'Страница «Обновление и безопасность» снова видна в Параметрах' 'ok'
@@ -293,6 +317,7 @@ function Invoke-RepairTool {
     param([string]$Id)
     $sys = Join-Path $env:WINDIR 'System32'
     $ok = $true
+    $ref = ''
     switch ($Id) {
         'sfcdism' {
             Write-Log 'DISM /RestoreHealth (может долго стоять на 20% и 62% - это нормально)...'
@@ -306,9 +331,15 @@ function Invoke-RepairTool {
             elseif ($r.Output -match '(?i)unable to fix|не может восстановить') { Write-Log 'SFC нашла файлы, которые не смогла восстановить. Подробности: C:\Windows\Logs\CBS\CBS.log' 'warn'; $ok = $false }
         }
         'chkdsk' {
-            $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'chkdsk.exe') -Arguments ($env:SystemDrive + ' /scan') -TimeoutSec 3600 -Encoding oem
-            $ok = ($r.Code -eq 0)
-            if ($r.Code -eq 0) { Write-Log 'Ошибок файловой системы не найдено' 'ok' } else { Write-Log 'Найдены ошибки. Нажмите «Исправить диск при перезагрузке».' 'warn' }
+            foreach ($d in @(@($env:SystemDrive) + @(Get-NtfsErrorDrives | Where-Object { $_ -ne $env:SystemDrive -and (Test-DriveReady $_) }))) {
+                if (Test-JobCancel) { return $false }
+                Write-Log ('Проверяю диск ' + $d)
+                $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'chkdsk.exe') -Arguments ($d + ' /scan') -TimeoutSec 3600 -Encoding oem
+                if ($r.Code -eq 0) { Write-Log ('Диск ' + $d + ': ошибок файловой системы не найдено') 'ok'; continue }
+                $ok = $false
+                if ($d -eq $env:SystemDrive) { Write-Log ('Диск ' + $d + ': найдены ошибки. Нажмите «Исправить диск при перезагрузке».') 'warn' }
+                else { Write-Log ('Диск ' + $d + ': найдены ошибки или проверка не прошла. Скопируйте с него важное, закройте его файлы и выполните в командной строке от администратора: chkdsk ' + $d + ' /f') 'warn' }
+            }
         }
         'chkdskboot' {
             $r = Invoke-ProcessLive -FilePath (Join-Path $sys 'fsutil.exe') -Arguments ('dirty set ' + $env:SystemDrive) -TimeoutSec 60 -NoCancel -Encoding oem
@@ -316,9 +347,10 @@ function Invoke-RepairTool {
             if ($ok) { Write-Log 'Проверка с исправлением запланирована на следующую загрузку' 'ok' }
         }
         'net' {
+            $ref = Save-NetSnapshot
             foreach ($a in @('winsock reset', 'int ip reset', 'int ipv6 reset')) { [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'netsh.exe') -Arguments $a -TimeoutSec 120 -NoCancel -Encoding oem) }
             [void](Invoke-ProcessLive -FilePath (Join-Path $sys 'ipconfig.exe') -Arguments '/flushdns' -TimeoutSec 60 -Encoding oem)
-            Write-Log 'Сеть сброшена. Перезагрузите компьютер.' 'ok'
+            Write-Log ('Сеть сброшена. Перезагрузите компьютер.' + $(if ($ref) { ' Если пропал ручной IP - верните его в «Истории».' } else { '' })) 'ok'
         }
         'wu' {
             $svcs = @('wuauserv', 'bits', 'cryptsvc', 'msiserver')
@@ -331,7 +363,7 @@ function Invoke-RepairTool {
                 }
             }
             foreach ($s in $svcs) { Start-Service -Name $s -ErrorAction SilentlyContinue }
-            if ($ok) { Write-Log 'Центр обновления сброшен. Старые папки с суффиксом .old можно удалить позже.' 'ok' }
+            if ($ok) { Write-Log 'Центр обновления сброшен. Старые папки уберёт «Очистка» (пункт «Кэш обновлений»).' 'ok' }
             else { Write-Log 'Кэш обновлений сброшен не полностью: перезагрузите компьютер и повторите' 'warn' }
         }
         'icons' {
@@ -353,13 +385,17 @@ function Invoke-RepairTool {
                 if ((Get-Service -Name w32time).Status -ne 'Running') { Start-Service -Name w32time -ErrorAction Stop }
                 [void](Invoke-ProcessLive -FilePath $w32 -Arguments '/config /update' -TimeoutSec 60 -Encoding oem)
                 $r = Invoke-ProcessLive -FilePath $w32 -Arguments '/resync /force' -TimeoutSec 120 -Encoding oem
-                if ($r.Code -ne 0) {
+                if ($r.Code -ne 0 -and (Get-PcFacts).Domain) {
+                    # В домене время раздаёт контроллер домена. Чужой сервер времени сломал бы вход в сеть.
+                    Write-Log 'Первая попытка не удалась - заново ищу контроллер домена' 'warn'
+                    $r = Invoke-ProcessLive -FilePath $w32 -Arguments '/resync /rediscover' -TimeoutSec 120 -Encoding oem
+                } elseif ($r.Code -ne 0) {
                     Write-Log 'Первая попытка не удалась - сверяю с time.windows.com' 'warn'
                     [void](Invoke-ProcessLive -FilePath $w32 -Arguments '/config /manualpeerlist:time.windows.com,0x9 /syncfromflags:manual /update' -TimeoutSec 60 -Encoding oem)
                     $r = Invoke-ProcessLive -FilePath $w32 -Arguments '/resync /force' -TimeoutSec 120 -Encoding oem
                 }
                 if ($r.Code -eq 0) { Write-Log ('Часы сверены. Сейчас: ' + (Get-Date -Format 'dd.MM.yyyy HH:mm:ss')) 'ok' }
-                else { Write-Log 'Не удалось сверить часы - проверьте интернет' 'warn'; $ok = $false }
+                else { Write-Log $(if ((Get-PcFacts).Domain) { 'Не удалось сверить часы с контроллером домена - проверьте связь с сетью организации' } else { 'Не удалось сверить часы - проверьте интернет' }) 'warn'; $ok = $false }
             } catch { Write-Log ('Служба времени: ' + $_.Exception.Message) 'warn'; $ok = $false }
         }
         'print' {
@@ -427,7 +463,7 @@ function Invoke-RepairTool {
         'winget' { $ok = Repair-WingetClient }
     }
     $tt = @(Get-RepairTools | Where-Object { $_.Id -eq $Id })[0]
-    Add-History -Kind 'service' -Name ('Ремонт: ' + $(if ($tt) { $tt.Title } else { $Id })) -Result $(if ($ok) { 'ok' } else { 'fail' })
+    Add-History -Kind 'service' -Name ('Ремонт: ' + $(if ($tt) { $tt.Title } else { $Id })) -Result $(if ($ok) { 'ok' } else { 'fail' }) -Ref $ref
     return $ok
 }
 
@@ -547,12 +583,15 @@ function Get-RepairDiagnosis {
                     $how = 'здоровье диска, ошибки файловой системы, свободное место'
                     $sick = @()
                     try { $sick = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.HealthStatus -and [string]$_.HealthStatus -ne 'Healthy' }) } catch {}
-                    $ntfs = @()
-                    try { $ntfs = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Ntfs'; Id = 55, 98; StartTime = (Get-Date).AddDays(-30) } -MaxEvents 5 -ErrorAction Stop) } catch {}
+                    $ntfs = @(Get-NtfsErrorDrives)
+                    foreach ($x in @($ntfs | Where-Object { $_ -ne $env:SystemDrive })) {
+                        if (Test-DriveReady $x) { & $mk 'disk' ('Диск ' + $x) $how 'bad' 'Windows находила ошибки файловой системы - скопируйте важные файлы и проверьте диск' 'chkdsk' }
+                        else { & $mk 'disk' ('Диск ' + $x) $how 'warn' 'Windows находила на нём ошибки, сейчас он не подключён. Подключите его, скопируйте важное и запустите проверку снова' }
+                    }
                     $d = Get-SystemDriveInfo
                     $freePct = if ($d.Total -gt 0) { $d.Free / $d.Total } else { 1 }
                     if ($sick.Count) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'bad' ('Диск «' + $sick[0].FriendlyName + '» сообщает о неисправности - скопируйте важные файлы') }
-                    elseif ($ntfs.Count) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'bad' 'Windows находила ошибки файловой системы' 'chkdsk' }
+                    elseif ($ntfs -contains $env:SystemDrive) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'bad' 'Windows находила ошибки файловой системы' 'chkdsk' }
                     elseif ($freePct -lt 0.10) { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'warn' ('Мало места: свободно ' + (Format-Size $d.Free)) '' 'clean' }
                     else { & $mk 'disk' ('Диск ' + $env:SystemDrive) $how 'ok' ('Здоров, свободно ' + (Format-Size $d.Free)) }
                 }
@@ -721,7 +760,8 @@ function Start-Repair {
     $t = @(Get-RepairTools | Where-Object { $_.Id -eq $Id })[0]
     if ($Id -eq 'net' -and -not (Show-Confirm -Message 'Сбросить сетевые настройки? Пропадут ручные настройки IP, VPN-адаптеры может понадобиться переустановить. После сброса нужна перезагрузка.' -Warning)) { return }
     if ($Id -eq 'icons' -and -not (Show-Confirm -Message 'Проводник и панель задач перезапустятся на пару секунд. Продолжить?')) { return }
-    if ($Id -eq 'wurestore' -and -not (Show-Confirm -Message ("Вернуть Центр обновления Windows?`n`nБудут сняты политики и блокировки, которые его выключают, возвращены службы и сброшен кэш обновлений. Перед этим - точка восстановления и копия реестра (откат в «Истории»). После - перезагрузка.") -Warning)) { return }
+    $orgNote = if ($Id -eq 'wurestore' -and (Get-PcFacts).Managed) { "Обновлениями этого ПК управляет организация (домен или WSUS): её политики и сервер обновлений останутся как есть.`n`n" } else { '' }
+    if ($Id -eq 'wurestore' -and -not (Show-Confirm -Message ($orgNote + "Вернуть Центр обновления Windows?`n`nБудут сняты политики и блокировки, которые его выключают, возвращены службы и сброшен кэш обновлений. Перед этим - точка восстановления и копия реестра (откат в «Истории»). После - перезагрузка.") -Warning)) { return }
     Start-BgTask -Name $t.Title -Vars @{ Id = $Id } -Script { Invoke-RepairTool -Id $Id } | Out-Null
 }
 
@@ -730,6 +770,7 @@ function Get-RepairWarnings {
     param([string[]]$Ids)
     $w = @()
     if ($Ids -contains 'net') { $w += 'Сброс сети: пропадут ручные настройки IP, VPN-адаптеры может понадобиться переустановить.' }
+    if ($Ids -contains 'wurestore' -and (Get-PcFacts).Managed) { $w += 'Обновлениями управляет организация: её политики и сервер обновлений останутся как есть.' }
     if ($Ids -contains 'icons') { $w += 'Проводник и панель задач перезапустятся на пару секунд.' }
     if ($Ids -contains 'sfcdism') { $w += 'Проверка системных файлов идёт 15-40 минут.' }
     if (@(Get-RepairTools | Where-Object { $Ids -contains $_.Id -and $_.Reboot }).Count) { $w += 'После выполнения нужна перезагрузка.' }

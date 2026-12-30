@@ -38,6 +38,7 @@ $script:CleanGuardSkipped = @()
 # список из сотен тысяч записей на большом Temp.
 $script:CleanGuardRemoved = @{}
 $script:CleanGuardRemovedBytes = [long]0
+$script:CleanGuardRemovedCount = [long]0
 # Списки защиты строятся один раз на ранспейс: они не меняются, а проверка
 # идёт на каждый файл в Temp (десятки тысяч раз за проход).
 $script:CleanGuardPrefixes = $null
@@ -405,6 +406,7 @@ function Add-CleanRemovedRecord {
     param([string]$Path, [long]$Bytes = 0)
     try {
         $script:CleanGuardRemovedBytes += $Bytes
+        $script:CleanGuardRemovedCount++
         if ($script:CleanGuardRemoved.ContainsKey($Path)) {
             $script:CleanGuardRemoved[$Path] = [long]$script:CleanGuardRemoved[$Path] + 1
         } elseif ($script:CleanGuardRemoved.Count -lt 200) {
@@ -415,19 +417,16 @@ function Add-CleanRemovedRecord {
 
 function Get-CleanRemovedReport {
     # Возвращает @{ Count; Bytes; Items } для вывода в лог/интерфейс.
-    $count = [long]0
-    try { foreach ($v in $script:CleanGuardRemoved.Values) { $count += [long]$v } } catch {}
-    # Счётчик хранит только первые 200 уникальных путей, поэтому Files > Count
-    # означает "ещё были файлы сверх лимита" - сообщаем честно.
+    # Count и Bytes - по всем файлам, Items - только первые 200 путей.
     return @{
-        Count = $count
+        Count = [long]$script:CleanGuardRemovedCount
         Bytes = [long]$script:CleanGuardRemovedBytes
         Items = @($script:CleanGuardRemoved.Keys)
     }
 }
 
 function Reset-CleanRemovedReport {
-    try { $script:CleanGuardRemoved = @{}; $script:CleanGuardRemovedBytes = [long]0 } catch {}
+    try { $script:CleanGuardRemoved = @{}; $script:CleanGuardRemovedBytes = [long]0; $script:CleanGuardRemovedCount = [long]0 } catch {}
 }
 
 function Remove-CleanTreeContent {

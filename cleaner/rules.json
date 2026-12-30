@@ -65,10 +65,12 @@
         },
         {
           "Name": "Кэш обновлений",
-          "Desc": "Скачанное. Если обновления висят — скачаются заново.",
+          "Desc": "Скачанное и старые копии кэша после ремонта. Если обновления висят — скачаются заново.",
           "NeedsAdmin": true,
           "Paths": [
-            "${WINDIR}/SoftwareDistribution/Download"
+            "${WINDIR}/SoftwareDistribution/Download",
+            "${WINDIR}/SoftwareDistribution.old-*",
+            "${WINDIR}/System32/catroot2.old-*"
           ]
         },
         {

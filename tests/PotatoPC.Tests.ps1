@@ -496,3 +496,79 @@ Describe 'Каталог программ и GitHub' {
         (Select-PortableExe -Files $fl -Name 'Другое').Name | Should -Be 'big.exe'
     }
 }
+
+Describe 'Разделы меню: рабочие ПК и ложные срабатывания' {
+    BeforeAll {
+        . (Join-Path $CoreDir 'System.ps1')
+        . (Join-Path $Root 'cleaner\CleanGuard.ps1')
+        foreach ($p in @('35_registry.ps1', '52_uninstall.ps1', '57_network.ps1', '70_protect.ps1', '85_repair.ps1')) { . (Join-Path $Root ('pages\' + $p)) }
+        function New-FakeApp($Name, $Key, $Loc) { @{ Name = $Name; KeyPath = $Key; Location = $Loc; Uninstall = ''; Msi = ''; Publisher = ''; Broken = $false } }
+    }
+    It 'отличает WSUS организации от пустышки «оптимизатора»' {
+        foreach ($u in @('http://wsus:8530', 'https://wsus.firma.local:8531', 'http://10.0.0.5:8530')) { Test-CompanyUpdateHost $u | Should -Be $true }
+        foreach ($u in @('', ' ', 'http://localhost', 'http://127.0.0.1', 'http://0.0.0.0', 'https://DoNotUpdateWindows10.com/')) { Test-CompanyUpdateHost $u | Should -Be $false }
+    }
+    It 'не считает политики обновлений организации поломкой' {
+        $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+        $script:PcFacts = @{ Laptop = $false; Managed = $true; Domain = $true }
+        try {
+            @(Get-WuPolicyBlocks | Where-Object { $_.Key.StartsWith($wu) }).Count | Should -Be 0
+            @(Get-WuPolicyBlocks).Count | Should -Be 4
+            $script:PcFacts = @{ Laptop = $false; Managed = $false; Domain = $false }
+            @(Get-WuPolicyBlocks | Where-Object { $_.Name -eq 'WUServer' }).Count | Should -Be 1
+        } finally { $script:PcFacts = $null }
+    }
+    It 'угроза обезврежена только когда Защитник справился' {
+        foreach ($i in @(2, 3, 4, 6)) { (Get-ThreatStatus $i).Color | Should -Be 'ok' }
+        foreach ($i in @(0, 1, 102, 103, 104, 105, 107)) { (Get-ThreatStatus $i).Color | Should -Be 'bad' }
+        (Get-ThreatStatus 5).Color | Should -Be 'warn'
+    }
+    It 'находит деинсталлятор, записанный без пути' {
+        Resolve-UninstallExe 'rundll32.exe' | Should -Match 'rundll32\.exe$'
+        Resolve-UninstallExe 'MsiExec' | Should -Match 'msiexec\.exe$'
+        Resolve-UninstallExe 'C:\Windows\net-takogo.exe' | Should -Be ''
+        Resolve-UninstallExe 'net-takogo-fayla.exe' | Should -Be ''
+        Resolve-UninstallExe 'hosts' (Join-Path $env:WINDIR 'System32\drivers\etc') | Should -Match 'hosts$'
+    }
+    It 'не принимает живую программу за остатки удалённой' {
+        $dir = Join-Path $env:LOCALAPPDATA ('PotatoTestApp' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        try {
+            $app = Split-Path $dir -Leaf
+            $gone = New-FakeApp ($app + ' 1.0 (x86)') 'HKCU:\Software\net-takogo-klyucha' ''
+            $script:FakeApps = @()
+            function Get-InstalledPrograms { param([switch]$WithIcons, [switch]$All) return $script:FakeApps }
+            @(Find-ProgramLeftovers -P $gone | Where-Object { $_.Path -eq $dir -and $_.Checked }).Count | Should -Be 1
+            $script:FakeApps = @((New-FakeApp ($app + ' 2.0 (x64)') 'k2' ''))
+            @(Find-ProgramLeftovers -P $gone | Where-Object { $_.Checked }).Count | Should -Be 0
+            $script:FakeApps = @((New-FakeApp 'Другая программа' 'k3' (Join-Path $dir 'bin')))
+            @(Find-ProgramLeftovers -P $gone | Where-Object { $_.Path -eq $dir }).Count | Should -Be 0
+        } finally { Remove-Item -LiteralPath $dir -Force }
+    }
+    It 'считает все удалённые файлы, а не первые 200' {
+        Reset-CleanRemovedReport
+        1..350 | ForEach-Object { Add-CleanRemovedRecord -Path ('x' + $_) -Bytes 2 }
+        $r = Get-CleanRemovedReport
+        $r.Count | Should -Be 350
+        $r.Bytes | Should -Be 700
+        @($r.Items).Count | Should -Be 200
+    }
+    It 'блокировка рекламы в hosts - не вирус, а блокировка сайта - подозрительно' {
+        foreach ($h in @('ads.google.com', 'www.googleadservices.com', 'pagead2.googlesyndication.com', 'google-analytics.com', 'mc.yandex.ru', 'telemetry.microsoft.com')) { Test-AdHost $h | Should -Be $true }
+        foreach ($h in @('google.com', 'www.google.com', 'update.microsoft.com', 'privatbank.ua', 'kaspersky.com', 'mail.ru', 'accounts.google.com', 'yandex.ru')) { Test-AdHost $h | Should -Be $false }
+    }
+    It 'не проверяет чужие задачи с личными путями' {
+        Test-TaskOfOtherUser '%LOCALAPPDATA%\Microsoft\OneDrive\x.exe' 'S-1-5-21-1-2-3-1001' | Should -Be $true
+        Test-TaskOfOtherUser '%LOCALAPPDATA%\Microsoft\OneDrive\x.exe' ([string][System.Security.Principal.WindowsIdentity]::GetCurrent().User) | Should -Be $false
+        Test-TaskOfOtherUser '%ProgramFiles%\x\x.exe' 'S-1-5-18' | Should -Be $false
+    }
+    It 'находит в твике Edge свои политики' {
+        $own = Get-OwnEdgePolicies
+        $own.Count | Should -Be 16
+        $own['ConfigureDoNotTrack'] | Should -Be 1
+    }
+    It 'программы удалённой помощи не советует выключать' {
+        $l = Get-StartupLists
+        @($l.Recommend | Where-Object { $_ -match 'anydesk|teamviewer|rustdesk' }).Count | Should -Be 0
+    }
+}

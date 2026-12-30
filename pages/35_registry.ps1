@@ -29,8 +29,28 @@ function Get-RegValue {
     try { return (Get-ItemProperty -LiteralPath $Key -Name $Name -ErrorAction Stop).$Name } catch { return $null }
 }
 
+function Open-ClassesKey {
+    # HKCR через провайдер PowerShell - около 0,3 с на каждый запрос, напрямую - доли миллисекунды.
+    # $null - ключа нет. Вызывающий закрывает ключ сам.
+    param([string]$Key)
+    try { return [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey(($Key -replace '^(Microsoft\.PowerShell\.Core\\)?Registry::HKEY_CLASSES_ROOT\\?', '')) } catch { return $null }
+}
+
+function Get-ClassesSubKeys {
+    # Подключи HKCR в том же виде, что нужен проверке: PSPath и PSChildName.
+    param([string]$Key)
+    $k = Open-ClassesKey $Key
+    if (-not $k) { return }
+    try { foreach ($n in $k.GetSubKeyNames()) { [pscustomobject]@{ PSPath = $Key + '\' + $n; PSChildName = $n } } } finally { $k.Dispose() }
+}
+
 function Get-RegDefault {
     param([string]$Key)
+    if ($Key -match 'Registry::HKEY_CLASSES_ROOT\\') {
+        $k = Open-ClassesKey $Key
+        if (-not $k) { return '' }
+        try { return [string]$k.GetValue('') } catch { return '' } finally { $k.Dispose() }
+    }
     try { return [string](Get-ItemProperty -LiteralPath $Key -ErrorAction Stop).'(default)' } catch { return '' }
 }
 
@@ -73,13 +93,33 @@ function Get-ClassesRealKeys {
     return @(@("Registry::HKEY_CURRENT_USER\Software\Classes\$Sub", "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes\$Sub") | Where-Object { Test-Path -LiteralPath $_ })
 }
 
+function Test-ClassesKey {
+    param([string]$Key)
+    if ($Key -notmatch 'Registry::HKEY_CLASSES_ROOT\\') { return (Test-Path -LiteralPath $Key) }
+    $k = Open-ClassesKey $Key
+    if (-not $k) { return $false }
+    $k.Dispose()
+    return $true
+}
+
+function Test-TaskOfOtherUser {
+    # Путь вида %LOCALAPPDATA%\... раскрывается по-своему у каждого пользователя. Для чужой задачи
+    # проверить файл нельзя: у нас его может не быть, а у хозяина задачи он на месте.
+    param([string]$Execute, [string]$UserId)
+    if ($Execute -notmatch '(?i)%(localappdata|appdata|userprofile|homepath|username|temp|tmp|onedrive\w*)%') { return $false }
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($UserId -like 'S-1-*') { return ($UserId -ne [string]$me.User) }
+    if ($UserId -like '*\*') { return ($UserId -ne $me.Name) }
+    return (-not $UserId -or $UserId -ne $env:USERNAME)
+}
+
 function Get-ClsidDllMissing {
     # Путь к DLL обработчика, если он зарегистрирован и файла нет. Иначе ''.
     param([string]$Clsid)
     $miss = ''
     foreach ($root in @('Registry::HKEY_CLASSES_ROOT\CLSID', 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Classes\CLSID')) {
         $k = "$root\$Clsid\InprocServer32"
-        if (-not (Test-Path -LiteralPath $k)) { if (Test-Path -LiteralPath "$root\$Clsid") { return '' } else { continue } }
+        if (-not (Test-ClassesKey $k)) { if (Test-ClassesKey "$root\$Clsid") { return '' } else { continue } }
         $p = [Environment]::ExpandEnvironmentVariables((Get-RegDefault $k)).Trim('"')
         if (-not $p -or $p -notmatch '^[A-Za-z]:\\') { return '' }
         if (-not (Test-TargetMissing $p)) { return '' }
@@ -140,6 +180,8 @@ function Invoke-RegistryScan {
 
     # --- 1. Подозрительное ---
     Set-JobProgress 0.05 'Политики и перехваты'
+    # На ПК организации запреты ставит администратор: показываем, но заранее не отмечаем.
+    $org = (Get-PcFacts).Managed
     $pol = @(
         @('Software\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableTaskMgr', 'Диспетчер задач отключён политикой'),
         @('Software\Microsoft\Windows\CurrentVersion\Policies\System', 'DisableRegistryTools', 'Редактор реестра отключён политикой'),
@@ -153,7 +195,7 @@ function Invoke-RegistryScan {
             $k = $root + '\' + $p[0]
             $v = Get-RegValue $k $p[1]
             if ($null -ne $v -and [int]$v -ne 0) {
-                & $add 'danger' $p[2] ((Get-RegNative $k) + ' · ' + $p[1] + ' = ' + $v + ' - если ПК не рабочий в организации, это след вируса или «оптимизатора»') 'Вернуть' $true @(@{ T = 'delvalue'; K = $k; N = $p[1] })
+                & $add 'danger' $p[2] ((Get-RegNative $k) + ' · ' + $p[1] + ' = ' + $v + $(if ($org) { ' - этим ПК управляет организация, скорее всего это запрет администратора' } else { ' - если ПК не рабочий в организации, это след вируса или «оптимизатора»' })) 'Вернуть' (-not $org) @(@{ T = 'delvalue'; K = $k; N = $p[1] })
             }
         }
     }
@@ -163,7 +205,7 @@ function Invoke-RegistryScan {
         $k = $HKLM + '\' + $p[0]
         $v = Get-RegValue $k $p[1]
         if ($null -ne $v -and [int]$v -ne 0) {
-            & $add 'danger' $p[2] ((Get-RegNative $k) + ' · ' + $p[1] + ' = ' + $v + $(if ($thirdAv) { ' - установлен другой антивирус, возможно это он' } else { ' - другого антивируса нет, компьютер без защиты' })) 'Вернуть' (-not $thirdAv) @(@{ T = 'delvalue'; K = $k; N = $p[1] })
+            & $add 'danger' $p[2] ((Get-RegNative $k) + ' · ' + $p[1] + ' = ' + $v + $(if ($thirdAv) { ' - установлен другой антивирус, возможно это он' } elseif ($org) { ' - этим ПК управляет организация, возможно так настроил администратор' } else { ' - другого антивируса нет, компьютер без защиты' })) 'Вернуть' (-not $thirdAv -and -not $org) @(@{ T = 'delvalue'; K = $k; N = $p[1] })
         }
     }
     # IFEO: перехват запуска программы через «отладчик»
@@ -232,7 +274,7 @@ function Invoke-RegistryScan {
     }
     foreach ($task in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
         foreach ($a in @($task.Actions)) {
-            if (-not $a.Execute) { continue }
+            if (-not $a.Execute -or (Test-TaskOfOtherUser -Execute ([string]$a.Execute) -UserId ([string]$task.Principal.UserId))) { continue }
             $cmd = '"' + [Environment]::ExpandEnvironmentVariables(([string]$a.Execute).Trim('"')) + '" ' + [string]$a.Arguments
             $t = Get-CommandTarget $cmd
             if (Test-TargetMissing $t) {
@@ -245,7 +287,7 @@ function Invoke-RegistryScan {
     # --- 3. Контекстное меню, ассоциации, App Paths ---
     Set-JobProgress 0.45 'Контекстное меню'
     foreach ($scope in @('*', 'Directory', 'Directory\Background', 'Folder', 'Drive', 'AllFilesystemObjects')) {
-        foreach ($h in @(Get-ChildItem -LiteralPath "$HKCR\$scope\shellex\ContextMenuHandlers" -ErrorAction SilentlyContinue)) {
+        foreach ($h in @(Get-ClassesSubKeys "$HKCR\$scope\shellex\ContextMenuHandlers")) {
             $clsid = Get-RegDefault $h.PSPath
             if ($clsid -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { $clsid = $h.PSChildName }
             if ($clsid -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { continue }
@@ -256,7 +298,7 @@ function Invoke-RegistryScan {
             if (-not $real.Count) { continue }
             & $add 'menu' ('«' + $h.PSChildName + '» в меню ' + $(switch ($scope) { '*' { 'файлов' } 'Directory\Background' { 'фона папки' } 'Drive' { 'дисков' } default { 'папок' } })) ('HKCR\' + $sub + ' → ' + $miss + ' - файла нет. Из-за таких записей правый клик открывается с задержкой.') 'Меню' $true @($real | ForEach-Object { @{ T = 'delkey'; K = $_ } })
         }
-        foreach ($v in @(Get-ChildItem -LiteralPath "$HKCR\$scope\shell" -ErrorAction SilentlyContinue)) {
+        foreach ($v in @(Get-ClassesSubKeys "$HKCR\$scope\shell")) {
             $cmd = Get-RegDefault ($v.PSPath + '\command')
             $t = Get-CommandTarget $cmd
             if (-not (Test-TargetMissing $t)) { continue }
@@ -270,7 +312,7 @@ function Invoke-RegistryScan {
     Set-JobProgress 0.6 'Ассоциации файлов'
     $progs = @{}
     $fe = "$HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts"
-    foreach ($e in @(Get-ChildItem -LiteralPath $HKCR -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like '.*' })) {
+    foreach ($e in @(Get-ClassesSubKeys $HKCR | Where-Object { $_.PSChildName -like '.*' })) {
         if (Test-JobCancel) { break }
         $ext = $e.PSChildName
         $uc = [string](Get-RegValue "$fe\$ext\UserChoice" 'ProgId')
@@ -408,6 +450,8 @@ function Restore-RegistryBackup {
         $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\wbem\mofcomp.exe') -Arguments ('"' + $f.FullName + '"') -TimeoutSec 60 -NoCancel -Quiet
         if ($r.Code -eq 0) { Write-Log ('Подписка WMI возвращена: ' + $f.Name) } else { $ok = $false; Write-Log ('Подписка WMI не возвращена: ' + $f.Name) 'warn' }
     }
+    $hb = Join-Path $Folder 'hosts.bak'
+    if ((Test-Path -LiteralPath $hb) -and -not (Restore-HostsBackup -File $hb)) { $ok = $false }
     $fj = Join-Path $Folder 'files.json'
     if (Test-Path -LiteralPath $fj) {
         try {

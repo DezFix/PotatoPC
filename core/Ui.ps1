@@ -859,6 +859,33 @@ function New-SupportBanner {
     return $b
 }
 
+# Страницы, которые работают с личными данными текущей учётной записи.
+$script:UserDataPages = @('look', 'clean', 'registry', 'startup', 'programs', 'uninstall')
+$script:OtherUserText = $null
+$script:UserBannerShown = @{}
+
+function Update-OtherUserBanner {
+    # Плашка «вошёл один пользователь, а программа работает от другого».
+    param([string]$Id)
+    if ($script:UserDataPages -notcontains $Id) { return }
+    if ($null -eq $script:OtherUserText) {
+        $script:OtherUserText = ''
+        Start-BgTask -Name 'Кто вошёл в Windows' -Silent -Script { Get-OtherUserHint } -OnDone {
+            param($r)
+            $script:OtherUserText = [string]$r
+            Update-OtherUserBanner -Id $script:CurrentPage
+        } | Out-Null
+        return
+    }
+    $p = $script:Pages[$Id]
+    if (-not $script:OtherUserText -or -not $p.Built -or $script:UserBannerShown[$Id]) { return }
+    $scroll = @($p.View.Children | Where-Object { $_ -is [System.Windows.Controls.ScrollViewer] })[0]
+    if (-not $scroll) { return }
+    $body = $scroll.Content
+    $body.Children.Insert([Math]::Min(1, $body.Children.Count), (New-Hint -Text $script:OtherUserText -Kind 'warn'))
+    $script:UserBannerShown[$Id] = $true
+}
+
 function Show-Page {
     param([string]$Id, $Arg = $null)
     if (-not $script:Pages.Contains($Id)) { return }
@@ -884,6 +911,7 @@ function Show-Page {
     $script:Window.FindName('PageHost').Child = $p.View
     $script:Window.FindName('CaptionText').Text = 'PotatoPC · ' + $p.Title
     $script:CurrentPage = $Id
+    try { Update-OtherUserBanner -Id $Id } catch {}
     $fnShow = 'Show-Page_' + $Id
     if (Get-Command $fnShow -ErrorAction SilentlyContinue) {
         try { & $fnShow $Arg } catch { Write-Log ('Страница «' + $p.Title + '»: ' + $_.Exception.Message) 'err' }

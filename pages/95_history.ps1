@@ -51,14 +51,27 @@ function Show-Page_history {
         $right = @((New-Text -Text $t.ToString('HH:mm') -Size 12 -Color 'Muted'))
         if (-not $ok) { $right = @((New-Badge 'ошибка' 'bad')) + $right }
         # Исправления реестра и остатки программ сохраняют копию - их можно откатить
-        if ($ok -and $x.Ref -and [string]$x.Kind -in @('registry', 'uninstall', 'users') -and [string]$x.Name -notlike 'Откат*' -and (Test-Path -LiteralPath ([string]$x.Ref) -PathType Container)) {
+        if ($ok -and $x.Ref -and [string]$x.Kind -in @('registry', 'uninstall', 'users', 'protect') -and [string]$x.Name -notlike 'Откат*' -and (Test-Path -LiteralPath ([string]$x.Ref) -PathType Container)) {
             if (@(Get-ChildItem -LiteralPath ([string]$x.Ref) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq '.reg' -or $_.Name -eq 'tasks.json' }).Count) {
                 $rb = New-Button -Text 'Откатить' -Icon 'undo' -Kind Small -Tag ([string]$x.Ref) -OnClick {
-                    if (-not (Show-Confirm -Message ('Вернуть ключи реестра (и задачи) из копии?' + "`n`n" + $this.Tag) -Title 'Откат' -Warning)) { return }
+                    $warn = if ((Split-Path ([string]$this.Tag) -Leaf) -like 'defender-*') { "ВНИМАНИЕ: Защитник Windows снова станет таким, каким был до включения, то есть, скорее всего, выключенным.`n`n" } else { '' }
+                    if (-not (Show-Confirm -Message ($warn + 'Вернуть ключи реестра (и задачи) из копии?' + "`n`n" + $this.Tag) -Title 'Откат' -Warning)) { return }
                     Start-BgTask -Name 'Откат реестра' -Vars @{ F = $this.Tag } -Script { Restore-RegistryBackup -Folder $F } -OnDone { Show-Page_history } | Out-Null
                 }
                 $right = @($rb) + $right
             }
+        }
+        # Сеть: прежние IP и DNS (net-*.json) или прежний файл hosts
+        if ($x.Ref -and [string]$x.Ref -match '\\(net-[\d-]+\.json|hosts-[\d-]+\.txt)$' -and (Test-Path -LiteralPath ([string]$x.Ref) -PathType Leaf)) {
+            $nb = New-Button -Text 'Откатить' -Icon 'undo' -Kind Small -Tag ([string]$x.Ref) -OnClick {
+                $hosts = (Split-Path ([string]$this.Tag) -Leaf) -like 'hosts-*'
+                $m = if ($hosts) { 'Вернуть прежний файл hosts?' } else { 'Вернуть IP-адреса и DNS, какими они были до этого изменения? Связь может пропасть на несколько секунд. После сброса сети сначала перезагрузите компьютер.' }
+                if (-not (Show-Confirm -Message ($m + "`n`n" + $this.Tag) -Title 'Откат' -Warning)) { return }
+                Start-BgTask -Name 'Откат сети' -Vars @{ F = [string]$this.Tag; H = $hosts } -Script {
+                    if ($H) { if (Restore-HostsBackup -File $F) { Add-History -Kind 'network' -Name 'Откат файла hosts' } } else { [void](Restore-NetSnapshot -File $F) }
+                } -OnDone { Show-Page_history } | Out-Null
+            }
+            $right = @($nb) + $right
         }
         # Внешний вид: снимок старых значений look-*.json
         if ($ok -and [string]$x.Kind -eq 'look' -and $x.Ref -and (Test-Path -LiteralPath ([string]$x.Ref) -PathType Leaf)) {

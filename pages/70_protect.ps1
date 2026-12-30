@@ -41,6 +41,15 @@ function Get-SecurityState {
     return $r
 }
 
+function Get-ThreatStatus {
+    # ThreatStatusID Защитника -> надпись. Обезврежена - только вылечена, в карантине, удалена или заблокирована.
+    param([int]$Id)
+    if ($Id -in @(2, 3, 4, 6)) { return @{ Text = 'обезврежена'; Color = 'ok' } }
+    if ($Id -eq 5) { return @{ Text = 'разрешена вручную'; Color = 'warn' } }
+    if ($Id -in @(102, 103, 104, 105, 107)) { return @{ Text = 'не удалось обезвредить'; Color = 'bad' } }
+    return @{ Text = 'требует внимания'; Color = 'bad' }
+}
+
 function Test-Smb1Off {
     # Быстро, без DISM: сервер SMBv1 выключен и клиентский драйвер mrxsmb10 не запускается.
     $srv = $true
@@ -257,6 +266,26 @@ function Get-ChromiumExtName {
     } catch { return $null }
 }
 
+function Get-OwnEdgePolicies {
+    # Значения, которые ставит твик PotatoPC «Edge без лишнего»: имя -> значение. Список - из самого твика.
+    $h = @{}
+    try {
+        $f = @(Get-ChildItem -Path (Join-Path $ScriptsFolder '*\12_edge_clean.ps1') -ErrorAction Stop)[0]
+        foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '@\("HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",\s*''(\w+)'',\s*(\d+)\)')) { $h[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+    } catch {}
+    return $h
+}
+
+function Get-OwnEdgeValues {
+    # Какие из них сейчас стоят в реестре именно с нашим значением.
+    param([string]$Path)
+    $h = @{}
+    if ($Path -ne 'HKLM:\SOFTWARE\Policies\Microsoft\Edge') { return $h }
+    $own = Get-OwnEdgePolicies
+    foreach ($n in $own.Keys) { if (Test-Reg $Path $n $own[$n]) { $h[$n] = $own[$n] } }
+    return $h
+}
+
 function Get-BrowserReport {
     # Фон. Поисковик, стартовые страницы, расширения, политики и прокси.
     $res = @{ Browsers = @(); Policies = @(); Proxy = $null }
@@ -350,6 +379,8 @@ function Get-BrowserReport {
             $vals = @()
             try { $vals += @((Get-Item -LiteralPath $path -ErrorAction Stop).Property) } catch {}
             try { $vals += @(Get-ChildItem -LiteralPath $path -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName }) } catch {}
+            $own = Get-OwnEdgeValues $path
+            $vals = @($vals | Where-Object { -not $own.ContainsKey([string]$_) })
             if ($vals.Count) { $res.Policies += @{ Path = ($hive + '\' + $k); Items = $vals } }
         }
     }
@@ -371,7 +402,13 @@ function Reset-BrowserPolicies {
             $file = Join-Path $dir ((($hive + '_' + $k) -replace '[\\ ]', '_') + '.reg')
             $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\reg.exe') -Arguments ('export "' + $hive + '\' + $k + '" "' + $file + '" /y') -TimeoutSec 60 -Quiet
             if ($r.Code -ne 0) { Write-Log ('Копия не сохранилась, политики не трогаю: ' + $hive + '\' + $k) 'warn'; continue }
+            $own = Get-OwnEdgeValues $path
             Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+            # Настройки нашего твика оставляем.
+            if ($own.Count) {
+                New-Item -Path $path -Force | Out-Null
+                foreach ($o in $own.Keys) { Set-ItemProperty -LiteralPath $path -Name $o -Value $own[$o] -Type DWord -ErrorAction SilentlyContinue }
+            }
             $n++
             Write-Log ('Удалены политики: ' + $hive + '\' + $k) 'ok'
         }
@@ -483,7 +520,8 @@ function Set-ProtectData {
     if ($r.Threats.Count) {
         [void]$ui.Threats.Children.Add((New-Text -Text 'Последние найденные угрозы' -Size 13 -Weight 'SemiBold' -Margin (0, 10, 0, 6)))
         foreach ($t in $r.Threats) {
-            $st = if ($t.Action -in @(3, 4, 5, 6, 102, 103, 104, 105, 106)) { New-Badge 'обезврежена' 'ok' } else { New-Badge 'требует внимания' 'bad' }
+            $ts = Get-ThreatStatus $t.Action
+            $st = New-Badge $ts.Text $ts.Color
             $row = New-Row -Main (New-TitleBlock -Title $t.Name -Sub ((([datetime]$t.Time).ToString('dd.MM.yyyy HH:mm')) + ' · ' + $t.Path)) -Right @($st) -Padding (0, 6, 0, 6)
             [void]$ui.Threats.Children.Add($row)
         }
@@ -494,6 +532,12 @@ function Set-ProtectData {
         $fix = $null
         if (-not $c.Ok) {
             $fix = New-Button -Text 'Исправить' -Kind Small -Tag $c -OnClick {
+                if ($this.Tag.Id -eq 'rdp') {
+                    Add-Type -AssemblyName System.Windows.Forms
+                    $m = 'Закрыть удалённый рабочий стол? Подключиться к этому компьютеру по RDP больше не получится, пока его не откроют снова на месте.'
+                    if ([System.Windows.Forms.SystemInformation]::TerminalServerSession) { $m = "ВНИМАНИЕ: вы сейчас подключены по удалённому рабочему столу и потеряете доступ к этому компьютеру.`n`n" + $m }
+                    if (-not (Show-Confirm -Message $m -Title 'Удалённый рабочий стол' -Warning)) { return }
+                }
                 $this.IsEnabled = $false
                 Set-ButtonText -Button $this -Text 'Исправляю…'
                 Repair-SecurityCheck -Check $this.Tag

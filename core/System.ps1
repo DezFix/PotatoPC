@@ -81,6 +81,94 @@ function Get-OtherUserWarning {
     return ('ВНИМАНИЕ: в Windows вошёл «' + $Desktop.Name + '», а PotatoPC запущен от «' + $Me.Name + '». Личные настройки (Пуск, Проводник, реклама, эффекты, мышь) применятся к «' + $Me.Name + '», а не к «' + $Desktop.Name + '». Общие настройки ПК применятся как обычно. Чтобы настроить всё, временно дайте «' + $Desktop.Name + '» права администратора и запустите PotatoPC из этой учётной записи.')
 }
 
+function Get-OtherUserHint {
+    # То же для страниц, которые работают с личными данными: короткая плашка сверху.
+    param($Desktop = (Get-DesktopUser), $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $Desktop -or $Desktop.Sid -eq [string]$Me.User) { return '' }
+    return ('В Windows вошёл «' + $Desktop.Name + '», а PotatoPC запущен от «' + $Me.Name + '». Личные файлы, программы и настройки здесь - «' + $Me.Name + '», у «' + $Desktop.Name + '» они не изменятся. Общее для всего компьютера работает как обычно.')
+}
+
+# --- Копия настроек сети и файла hosts (откат из «Истории») ---
+
+function Save-NetSnapshot {
+    # Адреса, шлюз и DNS, заданные вручную, по каждому адаптеру. Читаем реестр: там они есть
+    # и у отключённых адаптеров. Возвращает путь к копии, '' - не сохранилась.
+    try {
+        $list = @()
+        foreach ($a in @(Get-NetAdapter -ErrorAction Stop)) {
+            $p = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$a.InterfaceGuid) -ErrorAction SilentlyContinue
+            if (-not $p) { continue }
+            # Windows иногда хранит один и тот же адрес десятки раз (общий доступ к интернету).
+            $ips = @(); $masks = @()
+            for ($i = 0; $i -lt @($p.IPAddress).Count; $i++) {
+                $ip = [string]@($p.IPAddress)[$i]
+                if (-not $ip -or $ip -eq '0.0.0.0' -or $ips -contains $ip) { continue }
+                $ips += $ip; $masks += [string]@($p.SubnetMask)[$i]
+            }
+            $list += @{
+                Name = [string]$a.Name; Guid = [string]$a.InterfaceGuid; Dhcp = ([int]$p.EnableDHCP -eq 1)
+                Ip = $ips; Mask = $masks
+                Gateway = @($p.DefaultGateway | Where-Object { $_ -and $_ -ne '0.0.0.0' }); Dns = @(([string]$p.NameServer) -split '[,\s]+' | Where-Object { $_ })
+            }
+        }
+        if (-not $list.Count) { return '' }
+        if (-not (Test-Path -LiteralPath $BackupFolder)) { New-Item -ItemType Directory -Path $BackupFolder -Force -ErrorAction Stop | Out-Null }
+        $file = Join-Path $BackupFolder ('net-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
+        ConvertTo-Json -InputObject @($list) -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8 -ErrorAction Stop
+        Write-Log 'Прежние IP и DNS сохранены - вернуть их можно на странице «История и откаты»'
+        return $file
+    } catch { Write-Log ('Копия настроек сети не сохранилась: ' + $_.Exception.Message) 'warn'; return '' }
+}
+
+function Restore-NetSnapshot {
+    param([string]$File)
+    $netsh = Join-Path $env:WINDIR 'System32\netsh.exe'
+    $ok = $true
+    try { $saved = Get-Content -LiteralPath $File -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch { Write-Log ('Копия настроек сети не прочитана: ' + $_.Exception.Message) 'err'; return $false }
+    $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue)
+    foreach ($s in $saved) {
+        $a = @($adapters | Where-Object { [string]$_.InterfaceGuid -eq [string]$s.Guid })[0]
+        if (-not $a) { Write-Log ('Адаптера «' + $s.Name + '» больше нет - пропускаю') 'warn'; continue }
+        $id = [string]$a.ifIndex
+        $cur = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + [string]$a.InterfaceGuid) -ErrorAction SilentlyContinue
+        $ips = @($s.Ip); $masks = @($s.Mask); $gw = @($s.Gateway)
+        $cmds = @()
+        # Адрес меняем, только если он отличается: иначе связь зря пропадёт на несколько секунд.
+        if (-not $s.Dhcp -and $ips.Count -and $ips.Count -eq $masks.Count) {
+            $now = (@($cur.IPAddress | Where-Object { $_ -and $_ -ne '0.0.0.0' } | Select-Object -Unique) -join ',') + '|' + (@($cur.DefaultGateway | Where-Object { $_ -and $_ -ne '0.0.0.0' }) -join ',')
+            if ([int]$cur.EnableDHCP -eq 1 -or $now -ne (($ips -join ',') + '|' + ($gw -join ','))) {
+                $cmds += 'interface ipv4 set address name=' + $id + ' source=static address=' + $ips[0] + ' mask=' + $masks[0] + ' gateway=' + $(if ($gw.Count) { [string]$gw[0] + ' gwmetric=1' } else { 'none' })
+                for ($i = 1; $i -lt $ips.Count; $i++) { $cmds += 'interface ipv4 add address name=' + $id + ' address=' + $ips[$i] + ' mask=' + $masks[$i] }
+            }
+        } elseif ($s.Dhcp -and $cur -and [int]$cur.EnableDHCP -ne 1) { $cmds += 'interface ipv4 set address name=' + $id + ' source=dhcp' }
+        foreach ($c in $cmds) {
+            $r = Invoke-ProcessLive -FilePath $netsh -Arguments $c -TimeoutSec 60 -NoCancel -Quiet -Encoding oem
+            if ($r.Code -ne 0) { $ok = $false; Write-Log ('«' + $s.Name + '»: адрес не вернулся (netsh, код ' + $r.Code + ')') 'warn' }
+        }
+        try {
+            if (@($s.Dns).Count) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses @($s.Dns) -ErrorAction Stop }
+            elseif (([string]$cur.NameServer).Trim()) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction Stop }
+        } catch { $ok = $false; Write-Log ('«' + $s.Name + '»: DNS не вернулся - ' + $_.Exception.Message) 'warn' }
+    }
+    Clear-DnsClientCache -ErrorAction SilentlyContinue
+    Write-Log $(if ($ok) { 'Прежние настройки сети возвращены' } else { 'Настройки сети возвращены не полностью' }) $(if ($ok) { 'ok' } else { 'warn' })
+    Add-History -Kind 'network' -Name 'Откат настроек сети' -Result $(if ($ok) { 'ok' } else { 'fail' })
+    return $ok
+}
+
+function Restore-HostsBackup {
+    param([string]$File)
+    try {
+        $path = Join-Path $env:WINDIR 'System32\drivers\etc\hosts'
+        if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path -Force -ErrorAction Stop).Attributes = 'Normal' }
+        [System.IO.File]::WriteAllBytes($path, [System.IO.File]::ReadAllBytes($File))
+        Clear-DnsClientCache -ErrorAction SilentlyContinue
+        Write-Log 'Прежний файл hosts возвращён' 'ok'
+        return $true
+    } catch { Write-Log ('Файл hosts не возвращён: ' + $_.Exception.Message) 'warn'; return $false }
+}
+
 function Get-BootTimeSec {
     # Время последней загрузки из журнала Diagnostics-Performance (событие 100).
     try {
@@ -98,7 +186,7 @@ function Get-StartupLists {
     # Списки внутри функции: фоновые потоки получают только функции, не переменные.
     return @{
         Heavy = @('steam','discord','onedrive','teams','skype','zoom','epicgames','spotify','adobe creative','creative cloud','ccxprocess','acrotray','origin','eadesktop','battle.net','ubisoft','goggalaxy','dropbox','yandex.disk','yandexdisk','utorrent','bittorrent','opera','browser_assistant','razer synapse','icloud','lghub','overwolf','wallpaper')
-        Recommend = @('steam','discord','onedrive','teams','skype','zoom','epicgames','spotify','ccxprocess','adobe gc','adobe arm','acrotray','origin','eadesktop','battle.net','ubisoft','goggalaxy','utorrent','bittorrent','browser_assistant','opera browser assistant','java update','jusched','itunes helper','ituneshelper','quicktime','cortana','microsoft edge update','edgeupdate','yandex','mail.ru','amigo','cisco webex','anydesk','teamviewer','ccleaner','avast secure browser','wallpaper','overwolf','icloud','dropbox','viber','telegram','whatsapp')
+        Recommend = @('steam','discord','onedrive','teams','skype','zoom','epicgames','spotify','ccxprocess','adobe gc','adobe arm','acrotray','origin','eadesktop','battle.net','ubisoft','goggalaxy','utorrent','bittorrent','browser_assistant','opera browser assistant','java update','jusched','itunes helper','ituneshelper','quicktime','cortana','microsoft edge update','edgeupdate','yandex','mail.ru','amigo','cisco webex','ccleaner','avast secure browser','wallpaper','overwolf','icloud','dropbox','viber','telegram','whatsapp')
         Never = @('securityhealth','windows defender','windowsdefender','realtek','rthdvcpl','rtkngui','nvidia','nvcontainer','amd','radeon','igfx','intel','synaptics','elan','etd','alps','touchpad','bluetooth','audio','sound','hd audio','waves','dolby','nahimic','asus','lenovo','vantage','hp ','hpq','dell','acer','msi','logitech','kaspersky','eset','avast','avg','norton','mcafee','bitdefender','drweb','dr.web','avira','malwarebytes','sophos','360','comodo','ctfmon','onscreenkeyboard','keyboard','punto','lang')
     }
 }
@@ -136,6 +224,25 @@ function Get-StartupApprovedEnabled {
     return $true
 }
 
+function Get-SavedStartupServices {
+    # Службы, которые выключил PotatoPC: имя -> был ли отложенный запуск. Без этого списка
+    # выключенная служба («Вручную») пропала бы со страницы и её нельзя было бы включить обратно.
+    $h = @{}
+    try {
+        $o = Get-Content -LiteralPath (Join-Path $BackupFolder 'startup-services.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = [bool]$p.Value }
+    } catch {}
+    return $h
+}
+
+function Set-SavedStartupService {
+    param([string]$Name, [bool]$Off, [bool]$Delayed = $false)
+    $h = Get-SavedStartupServices
+    if ($Off) { $h[$Name] = $Delayed } else { $h.Remove($Name) }
+    if (-not (Test-Path -LiteralPath $BackupFolder)) { New-Item -ItemType Directory -Path $BackupFolder -Force -ErrorAction Stop | Out-Null }
+    ConvertTo-Json -InputObject $h | Set-Content -LiteralPath (Join-Path $BackupFolder 'startup-services.json') -Encoding UTF8 -ErrorAction Stop
+}
+
 function Get-StartupItems {
     # Возвращает список элементов автозагрузки. -WithIcons: PNG-байты значков.
     param([switch]$WithIcons, [switch]$IncludeServices)
@@ -156,7 +263,7 @@ function Get-StartupItems {
                 if ([string]::IsNullOrEmpty($n)) { continue }
                 $cmd = [string]$k.GetValue($n)
                 [void]$items.Add(@{
-                    Kind = 'reg'; Name = $n; Command = $cmd; Source = $src.Label; Hive = $src.Hive; Key = $src.Key; Approved = $src.Approved
+                    Kind = 'reg'; Name = $n; RegName = $n; Command = $cmd; Source = $src.Label; Hive = $src.Hive; Key = $src.Key; Approved = $src.Approved
                     Enabled = (Get-StartupApprovedEnabled -Root $src.Root -Sub $src.Approved -Name $n)
                 })
             }
@@ -194,11 +301,12 @@ function Get-StartupItems {
     } catch {}
     if ($IncludeServices) {
         try {
-            foreach ($svc in @(Get-CimInstance Win32_Service -Filter "StartMode='Auto'" -ErrorAction Stop)) {
+            $saved = Get-SavedStartupServices
+            foreach ($svc in @(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object { $_.StartMode -eq 'Auto' -or $saved.ContainsKey([string]$_.Name) })) {
                 $p = [string]$svc.PathName
                 if ($p -match '(?i)\\windows\\(system32|syswow64)\\' -or $p -match '(?i)\\windows\\') { continue }
                 if ($p -match '(?i)\\Microsoft\\|Windows Defender|\\Program Files\\Windows ') { continue }
-                [void]$items.Add(@{ Kind = 'service'; Name = [string]$svc.DisplayName; ServiceName = [string]$svc.Name; Command = $p; Source = 'Служба'; Enabled = $true })
+                [void]$items.Add(@{ Kind = 'service'; Name = [string]$svc.DisplayName; ServiceName = [string]$svc.Name; Command = $p; Source = 'Служба'; Enabled = ($svc.StartMode -eq 'Auto') })
             }
         } catch {}
     }
@@ -338,7 +446,8 @@ function Set-StartupItemEnabled {
             try {
                 $data = [byte[]](0x02,0,0,0,0,0,0,0,0,0,0,0)
                 if (-not $Enable) { $data[0] = 0x03; $ft = [BitConverter]::GetBytes((Get-Date).ToFileTime()); [Array]::Copy($ft, 0, $data, 4, 8) }
-                $k.SetValue($Item.Name, $data, [Microsoft.Win32.RegistryValueKind]::Binary)
+                # RegName - имя в реестре: на странице вместо него может стоять понятное название.
+                $k.SetValue($(if ($Item.RegName) { $Item.RegName } else { $Item.Name }), $data, [Microsoft.Win32.RegistryValueKind]::Binary)
             } finally { $k.Dispose() }
         }
         'folder' {
@@ -362,8 +471,18 @@ function Set-StartupItemEnabled {
         }
         'service' {
             # Службы не выключаем совсем: «Вручную» - запустятся, когда понадобятся.
-            $mode = if ($Enable) { 'Automatic' } else { 'Manual' }
-            Set-Service -Name $Item.ServiceName -StartupType $mode -ErrorAction Stop
+            $sn = [string]$Item.ServiceName
+            if ($Enable) {
+                $delayed = [bool](Get-SavedStartupServices)[$sn]
+                Set-Service -Name $sn -StartupType Automatic -ErrorAction Stop
+                if ($delayed) { & (Join-Path $env:WINDIR 'System32\sc.exe') config $sn start= delayed-auto | Out-Null }
+                Set-SavedStartupService -Name $sn -Off $false
+            } else {
+                $delayed = Test-Reg ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $sn) 'DelayedAutostart' 1
+                # Сначала запоминаем: иначе при сбое записи служба пропала бы из списка.
+                Set-SavedStartupService -Name $sn -Off $true -Delayed $delayed
+                Set-Service -Name $sn -StartupType Manual -ErrorAction Stop
+            }
         }
     }
     Add-History -Kind 'startup' -Name ($(if ($Enable) { 'Включено в автозагрузке: ' } else { 'Выключено из автозагрузки: ' }) + $Item.Name)

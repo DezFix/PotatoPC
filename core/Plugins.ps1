@@ -84,20 +84,37 @@ function Test-FileInManifest {
     } catch { return $false }
 }
 
+function Test-CompanyUpdateHost {
+    # Похож ли адрес сервера обновлений на настоящий WSUS организации. «Оптимизаторы» выключают
+    # обновления, вписывая сюда пустышку: localhost, 0.0.0.0 или несуществующий сайт.
+    param([string]$Url)
+    $h = ''
+    try { $h = ([uri]$Url.Trim()).Host.ToLowerInvariant() } catch {}
+    if (-not $h -or $h -match '^(localhost|127\.|0\.0\.0\.0$|\[?::1?\]?$)') { return $false }
+    if ($h -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)') { return $true }
+    if ($h -notmatch '\.') { return $true }
+    return ($h -match '\.(local|lan|corp|internal|intra|intranet|domain|ad)$')
+}
+
 function Get-PcFacts {
     # Ноутбук ли это и управляет ли им организация. Один запрос на поток.
     if ($script:PcFacts) { return $script:PcFacts }
-    $f = @{ Laptop = $false; Managed = $false }
+    $f = @{ Laptop = $false; Managed = $false; Domain = $false }
     try {
         $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
         $f.Laptop = ([int]$cs.PCSystemType -eq 2)
-        $f.Managed = [bool]$cs.PartOfDomain
+        $f.Domain = [bool]$cs.PartOfDomain
+        $f.Managed = $f.Domain
     } catch {}
     if (-not $f.Laptop) {
         # Батарею показывает и ИБП по USB, поэтому смотрим на корпус, а не на неё.
         try { $f.Laptop = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes | Where-Object { @(8, 9, 10, 14, 30, 31, 32) -contains [int]$_ }).Count -gt 0 } catch {}
     }
-    if (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'UseWUServer' 1) { $f.Managed = $true }
+    if (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'UseWUServer' 1) {
+        $srv = ''
+        try { $srv = [string](Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -Name WUServer -ErrorAction Stop).WUServer } catch {}
+        if (Test-CompanyUpdateHost $srv) { $f.Managed = $true }
+    }
     $script:PcFacts = $f
     return $f
 }

@@ -23,6 +23,25 @@ function Split-CommandLine {
     return @($parts[0], $(if ($parts.Count -gt 1) { $parts[1] } else { '' }))
 }
 
+function Resolve-UninstallExe {
+    # Полный путь к деинсталлятору. Команда бывает без пути: winget, rundll32 (ClickOnce),
+    # msiexec или exe из папки самой программы. '' - файла нет.
+    param([string]$Exe, [string]$Location = '')
+    $e = ([string]$Exe).Trim().Trim('"')
+    if (-not $e) { return '' }
+    try {
+        if ([System.IO.Path]::IsPathRooted($e)) { if (Test-Path -LiteralPath $e -PathType Leaf) { return $e } else { return '' } }
+        $names = if ([System.IO.Path]::HasExtension($e)) { @($e) } else { @(($e + '.exe'), $e) }
+        foreach ($d in @((Join-Path $env:WINDIR 'System32'), $env:WINDIR, $Location)) {
+            if (-not $d) { continue }
+            foreach ($n in $names) { $c = Join-Path $d $n; if (Test-Path -LiteralPath $c -PathType Leaf) { return $c } }
+        }
+        $cmd = Get-Command -Name $e -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { return [string]$cmd.Source }
+    } catch {}
+    return ''
+}
+
 function Get-CleanAppName {
     # «7-Zip 24.08 (x64)» -> «7-Zip»: для поиска остатков по имени папки.
     param([string]$Name)
@@ -34,8 +53,8 @@ function Get-CleanAppName {
 }
 
 function Get-InstalledPrograms {
-    # Фон. Классические программы из реестра.
-    param([switch]$WithIcons)
+    # Фон. Классические программы из реестра. -All: вместе с одинаковыми записями (32 и 64 бита).
+    param([switch]$WithIcons, [switch]$All)
     $keys = @(
         @{ P = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'; Scope = 'Все пользователи' },
         @{ P = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'; Scope = 'Все пользователи (32-бит)' },
@@ -55,7 +74,7 @@ function Get-InstalledPrograms {
             $quiet = [string]$v.QuietUninstallString
             if (-not $un -and -not $quiet) { continue }
             $dup = ($name + '|' + [string]$v.DisplayVersion).ToLowerInvariant()
-            if ($seen.ContainsKey($dup)) { continue }
+            if (-not $All -and $seen.ContainsKey($dup)) { continue }
             $seen[$dup] = $true
             $msi = ''
             if ([int]$v.WindowsInstaller -eq 1 -and $sub.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$') { $msi = $sub.PSChildName }
@@ -63,8 +82,12 @@ function Get-InstalledPrograms {
             $date = $null
             if ([string]$v.InstallDate -match '^(\d{4})(\d{2})(\d{2})$') { try { $date = Get-Date -Year $Matches[1] -Month $Matches[2] -Day $Matches[3] -Hour 0 -Minute 0 -Second 0 } catch {} }
             $exe = ''
-            if (-not $msi -and $un) { $exe = (Split-CommandLine $un)[0] }
-            $broken = (-not $msi) -and $exe -and -not (Test-Path -LiteralPath $exe)
+            $broken = $false
+            if (-not $msi -and $un) {
+                $exe = (Split-CommandLine $un)[0]
+                $full = Resolve-UninstallExe -Exe $exe -Location ([string]$v.InstallLocation).Trim('"', ' ')
+                if ($full) { $exe = $full } elseif ($exe) { $broken = $true }
+            }
             $icon = $null
             if ($WithIcons) {
                 $iconPath = Find-ProgramIconPath -DisplayIcon ([string]$v.DisplayIcon) -Msi $msi -Location ([string]$v.InstallLocation).Trim('"', ' ') -Exe $exe -Name $name
@@ -134,7 +157,12 @@ function Invoke-ProgramUninstall {
     } else {
         $parts = Split-CommandLine $P.Uninstall; $exe = $parts[0]; $arg = $parts[1]
     }
-    if (-not $P.Msi -and -not (Test-Path -LiteralPath $exe)) {
+    if (-not $P.Msi) {
+        $full = Resolve-UninstallExe -Exe $exe -Location ([string]$P.Location)
+        if ($full) { $exe = $full }
+        if ([System.IO.Path]::GetFileName($exe) -match '^(?i)winget(\.exe)?$' -and $arg -notmatch '(?i)--accept-source-agreements') { $arg += ' --accept-source-agreements' }
+    }
+    if (-not $P.Msi -and -not $full) {
         Write-Log ('Деинсталлятор не найден: ' + $exe + '. Можно убрать запись и остатки вручную.') 'warn'
         return @{ Ok = $false; Gone = $false; Broken = $true }
     }
@@ -236,6 +264,23 @@ function Find-ProgramLeftovers {
     }
     foreach ($r in $regs) { if (Test-Path -LiteralPath $r) { & $add 'registry' $r $true 'ключ настроек программы' } }
     if ($P.KeyPath -and (Test-Path -LiteralPath $P.KeyPath)) { & $add 'registry' $P.KeyPath ([bool]$P.Broken) 'запись в списке программ (деинсталлятор не убрал её)' }
+    # 5. Другая версия той же программы или чужая программа в той же папке: их не трогаем.
+    $others = @(Get-InstalledPrograms -All | Where-Object { -not $P.KeyPath -or $_.KeyPath -ne $P.KeyPath })
+    $twin = @($others | Where-Object { (Get-CleanAppName $_.Name) -eq $name })[0]
+    $live = @(foreach ($o in $others) {
+        if ($o.Location) { ([string]$o.Location).TrimEnd('\') }
+        if ($o.Uninstall -and -not $o.Msi) { $e = Resolve-UninstallExe -Exe (Split-CommandLine $o.Uninstall)[0] -Location $o.Location; if ($e) { Split-Path $e -Parent } }
+    })
+    $keep = New-Object System.Collections.ArrayList
+    foreach ($x in $out) {
+        if ($x.Type -eq 'folder') {
+            $dir = ([string]$x.Path).TrimEnd('\')
+            if (@($live | Where-Object { $_ -and ($_ + '\').StartsWith($dir + '\', [System.StringComparison]::OrdinalIgnoreCase) }).Count) { continue }
+        }
+        if ($twin -and $x.Path -ne $P.KeyPath) { $x.Checked = $false; $x.Why += ' - ещё установлена «' + $twin.Name + '», это может быть её' }
+        [void]$keep.Add($x)
+    }
+    $out = $keep
     foreach ($x in $out) { $x.Display = $(if ($x.Type -eq 'registry') { try { Convert-Path -LiteralPath $x.Path -ErrorAction Stop } catch { $x.Path } } else { $x.Path }) }
     return @($out)
 }

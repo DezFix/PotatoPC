@@ -104,6 +104,12 @@ function Get-WifiState {
     return $r
 }
 
+function Test-AdHost {
+    # Реклама и слежка: такие адреса в hosts блокируют нарочно, это не вирус.
+    param([string]$Name)
+    return ($Name -match '(?i)(^|[.-])(ads?|adservices?|adserver|advert\w*|analytics|metrics?|metrika|telemetry|stats?|track(er|ing)?|pixel|counter|mc|an|top-fwz1?)([.\d-]|$)|pagead|syndication|adservices|doubleclick|tagmanager|tagservices|vortex|watson|settings-win|appmetrica|\.data\.microsoft\.com$')
+}
+
 function Get-HostsReport {
     $path = Join-Path $env:WINDIR 'System32\drivers\etc\hosts'
     $r = @{ Path = $path; Block = 0; Redirect = @(); Danger = @() }
@@ -118,7 +124,7 @@ function Get-HostsReport {
             foreach ($h in $parts[1..($parts.Count - 1)]) {
                 if ($h -match '^(localhost|localhost\.localdomain|ip6-localhost)$') { continue }
                 $isBlock = $ip -in @('0.0.0.0', '127.0.0.1', '::1', '::')
-                if ($h -match $sens) { $r.Danger += ($h + ' → ' + $ip) }
+                if ($h -match $sens -and -not ($isBlock -and (Test-AdHost $h))) { $r.Danger += ($h + ' → ' + $ip) }
                 elseif ($isBlock) { $r.Block++ }
                 else { $r.Redirect += ($h + ' → ' + $ip) }
             }
@@ -294,6 +300,7 @@ function Invoke-NetDiagnostics {
 
 function Invoke-NetFix {
     param([string]$Id)
+    $ref = ''
     switch ($Id) {
         'flush' {
             Clear-DnsClientCache -ErrorAction SilentlyContinue
@@ -346,6 +353,7 @@ function Invoke-NetFix {
             return
         }
         'winsock' {
+            $ref = Save-NetSnapshot
             $ns = Join-Path $env:WINDIR 'System32\netsh.exe'
             [void](Invoke-ProcessLive -FilePath $ns -Arguments 'winsock reset' -TimeoutSec 60 -NoCancel)
             [void](Invoke-ProcessLive -FilePath $ns -Arguments 'int ip reset' -TimeoutSec 60 -NoCancel)
@@ -356,18 +364,19 @@ function Invoke-NetFix {
             return
         }
     }
-    Add-History -Kind 'network' -Name ('Сеть: ' + $(switch ($Id) { 'flush' { 'сброс кэша DNS' } 'adapter' { 'перезапуск адаптера' } 'renew' { 'новый адрес от роутера' } 'winsock' { 'сброс Winsock и TCP/IP' } default { $Id } }))
+    Add-History -Kind 'network' -Name ('Сеть: ' + $(switch ($Id) { 'flush' { 'сброс кэша DNS' } 'adapter' { 'перезапуск адаптера' } 'renew' { 'новый адрес от роутера' } 'winsock' { 'сброс Winsock и TCP/IP' } default { $Id } })) -Ref $ref
 }
 
 function Set-NetDnsServers {
     param([string[]]$V4 = @(), [string]$Name = '')
+    $ref = Save-NetSnapshot
     foreach ($a in @(Get-DnsState)) {
         if ($V4.Count) { Set-DnsClientServerAddress -InterfaceIndex $a.Index -ServerAddresses $V4 -ErrorAction Stop }
         else { Set-DnsClientServerAddress -InterfaceIndex $a.Index -ResetServerAddresses -ErrorAction Stop }
         Write-Log ('DNS для «' + $a.Name + '»: ' + $Name) 'ok'
     }
     Clear-DnsClientCache -ErrorAction SilentlyContinue
-    Add-History -Kind 'network' -Name ('DNS: ' + $Name)
+    Add-History -Kind 'network' -Name ('DNS: ' + $Name) -Ref $ref
 }
 
 # ---------- Фон: сведения ----------
@@ -1025,11 +1034,12 @@ function Start-NetFix {
         'renew' { 'Отпустить адрес и запросить новый у роутера? Связь пропадёт на несколько секунд.' }
         'proxy' { 'Выключить прокси-сервер в настройках Windows? Если прокси нужен для работы (настроил администратор) - не сбрасывайте.' }
         'hosts' { 'Восстановить стандартный файл hosts? Текущий сохранится копией в папке резервных копий PotatoPC. Блокировки рекламы через hosts тоже уберутся.' }
-        'winsock' { 'Сбросить Winsock и TCP/IP? Это помогает, когда сеть сломана программами (VPN, антивирусы). Сбросятся и ручные настройки IP. Нужна перезагрузка.' }
+        'winsock' { 'Сбросить Winsock и TCP/IP? Это помогает, когда сеть сломана программами (VPN, антивирусы). Сбросятся и ручные настройки IP - прежние сохранятся, вернуть их можно в «Истории». Нужна перезагрузка.' }
         'dns' { 'Включить DNS Cloudflare (1.1.1.2, с защитой от вредоносных сайтов) на всех активных адаптерах?' }
         default { '' }
     }
-    if ($msg -and -not (Show-Confirm -Message $msg -Title 'Сеть')) { return }
+    if ($Id -eq 'dns' -and (Get-PcFacts).Domain) { if (-not (Confirm-DomainDns)) { return } }
+    elseif ($msg -and -not (Show-Confirm -Message $msg -Title 'Сеть')) { return }
     foreach ($b in $ui.FixBtns) { $b.IsEnabled = $false }
     $ui.VFix.IsEnabled = $false
     Start-BgTask -Name 'Исправление сети' -Vars @{ FixId = $Id } -Script { Invoke-NetFix -Id $FixId; return $FixId } -OnDone {
@@ -1084,9 +1094,16 @@ function Set-NetDnsSection {
     [void]$body.Children.Add((New-Row -Main (New-TitleBlock -Title 'Подобрать самый быстрый' -Sub $sub) -Right @($fast) -Padding (16, 8, 12, 8)))
 }
 
+function Confirm-DomainDns {
+    # В домене имена сети организации знает только её DNS-сервер.
+    if (-not (Get-PcFacts).Domain) { return $true }
+    return (Show-Confirm -Message "Этот компьютер в домене организации. С публичным DNS он может потерять связь с доменом: вход в сеть, общие папки, принтеры и политики перестанут работать.`n`nВсё равно сменить DNS? Прежние настройки сохранятся в «Истории»." -Title 'DNS' -Warning)
+}
+
 function Set-DnsPreset {
     param([string]$Key)
     $p = $script:DnsPresets[$Key]
+    if ($p.V4.Count -and -not (Confirm-DomainDns)) { return }
     Start-BgTask -Name 'Смена DNS' -Vars @{ V4 = $p.V4; N = $p.Name } -Script { Set-NetDnsServers -V4 $V4 -Name $N } -OnDone { Update-NetInfoTab } | Out-Null
 }
 
@@ -1115,7 +1132,7 @@ function Find-FastestDns {
 
 function Start-DnsFastest {
     $ui = $script:NetUi
-    if ($ui.DnsMeasuring) { return }
+    if ($ui.DnsMeasuring -or -not (Confirm-DomainDns)) { return }
     $ui.DnsMeasuring = $true
     $ui.DnsMs = @{}
     Update-NetDns

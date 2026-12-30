@@ -77,6 +77,7 @@ function Invoke-CleanItems {
     Reset-CleanRemovedReport
     Clear-CleanSkipped
     $errors = 0
+    $binBytes = 0L
     $openSkipped = @()
     $i = 0
     foreach ($it in $list) {
@@ -89,8 +90,12 @@ function Invoke-CleanItems {
                 continue
             }
             if ($it.Special -eq 'recyclebin') {
+                $was = [long](Measure-RecycleBin)
                 Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-                Write-Log '   Корзина очищена'
+                $left = [long](Measure-RecycleBin)
+                $binBytes = [Math]::Max(0L, $was - $left)
+                if ($left -gt 0) { $errors++; Write-Log ('   Корзина очищена не полностью: осталось ' + (Format-Size $left)) 'warn' }
+                else { Write-Log ('   Корзина очищена' + $(if ($binBytes -gt 0) { ': ' + (Format-Size $binBytes) } else { '' })) }
                 continue
             }
             # Проверяем прямо перед удалением: программу могли открыть уже после сканирования.
@@ -113,6 +118,7 @@ function Invoke-CleanItems {
         } catch { $errors++; Write-Log ('   ' + $it.Name + ': ' + $_.Exception.Message) 'warn' }
     }
     $rep = Get-CleanRemovedReport
+    $rep.Bytes += $binBytes
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     try {
         $file = Join-Path $ReportFolder ('clean-' + $stamp + '.log')

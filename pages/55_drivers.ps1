@@ -416,16 +416,41 @@ function Start-DriverInstall {
     } | Out-Null
 }
 
+function Get-DriverVersionMap {
+    # Устройство -> версия драйвера, чтобы увидеть, что изменило восстановление.
+    $h = @{}
+    foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) {
+        if ($d.DeviceID -and $d.DriverVersion) { $h[[string]$d.DeviceID] = @{ Name = [string]$d.DeviceName; Ver = [string]$d.DriverVersion } }
+    }
+    return $h
+}
+
 function Start-DriverRestore {
     $ui = $script:DrUi
     if (-not $ui.BackupPath) { Show-Info 'Резервных копий драйверов пока нет.'; return }
     if (-not (Show-Confirm -Message ('Установить драйверы из копии ' + $ui.BackupPath + '?' + "`n`nWindows выберет подходящие версии для подключённых устройств.") -Title 'Восстановление драйверов' -Warning)) { return }
     Start-BgTask -Name 'Восстановление драйверов' -Vars @{ P = $ui.BackupPath } -Script {
         [void](New-RestorePoint -Description 'PotatoPC: восстановление драйверов')
+        $before = Get-DriverVersionMap
         $r = Invoke-ProcessLive -FilePath (Join-Path $env:WINDIR 'System32\pnputil.exe') -Arguments ('/add-driver "' + (Join-Path $P '*.inf') + '" /subdirs /install') -TimeoutSec 1800 -Encoding oem
-        Add-History -Kind 'drivers' -Name 'Восстановление драйверов из копии' -Ref $P -Result $(if ($r.Code -eq 0 -or $r.Code -eq 3010) { 'ok' } else { 'fail' })
-        return $r.Code
-    } -OnDone { $script:DrUi.Loaded = $false; Update-DriverPage } | Out-Null
+        # 259 - ко всем устройствам уже подобран драйвер не хуже: это не ошибка.
+        $ok = $r.Code -in @(0, 3010, 259)
+        $after = Get-DriverVersionMap
+        $changed = @($after.Keys | Where-Object { $before.ContainsKey($_) -and $before[$_].Ver -ne $after[$_].Ver -or -not $before.ContainsKey($_) } | ForEach-Object { $after[$_].Name + ' - ' + $after[$_].Ver })
+        Write-Log $(if (-not $ok) { 'Драйверы из копии не восстановлены: pnputil, код ' + $r.Code } elseif ($changed.Count) { 'Изменились драйверы: ' + ($changed -join '; ') } else { 'Драйверы устройств не изменились' }) $(if (-not $ok) { 'err' } elseif ($changed.Count) { 'ok' } else { 'warn' })
+        Add-History -Kind 'drivers' -Name ('Восстановление драйверов из копии: изменено ' + $changed.Count) -Ref $P -Result $(if ($ok) { 'ok' } else { 'fail' })
+        return @{ Ok = $ok; Code = $r.Code; Changed = $changed; Reboot = ($r.Code -eq 3010) }
+    } -OnDone {
+        param($r)
+        $script:DrUi.Loaded = $false
+        Update-DriverPage
+        if (-not $r) { return }
+        $older = "`n`nГде уже стоит драйвер новее, Windows его оставляет. Чтобы вернуть старый: Диспетчер устройств → устройство → вкладка «Драйвер» → «Откатить»."
+        $m = if (-not $r.Ok) { 'Восстановить не получилось (код ' + $r.Code + '). Подробности в журнале.' }
+             elseif (@($r.Changed).Count) { "Изменились драйверы:`n  • " + (@($r.Changed | Select-Object -First 12) -join "`n  • ") + $(if ($r.Reboot) { "`n`nНужна перезагрузка." } else { '' }) + $older }
+             else { 'Драйверы из копии добавлены в Windows, но на устройствах ничего не изменилось.' + $older }
+        Show-Info -Message $m -Title 'Драйверы'
+    } | Out-Null
 }
 
 function Set-ManualSources {
