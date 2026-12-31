@@ -2,7 +2,7 @@
 # DESC: MenuShowDelay=0: контекстные меню и подсказки открываются сразу, без заводских 400 мс. Заметно на слабых ПК
 # TAGS: 1
 # ICON: 🖱️
-# PRESET: potato,office,game
+# PRESET: potato
 # CHECK: Test-Reg 'HKCU:\Control Panel\Desktop' 'MenuShowDelay' '0'
 
 $ErrorActionPreference = "Stop"

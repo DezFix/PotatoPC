@@ -2,7 +2,7 @@
 # DESC: Включает Storage Sense: раз в месяц Windows сама удаляет ненужные временные файлы, а из Корзины - то, что лежит больше 30 дней
 # TAGS: 1
 # ICON: 🧽
-# PRESET: potato,office,game
+# PRESET: potato,office
 # CHECK: Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy' '01' 1
 
 $ErrorActionPreference = "Stop"

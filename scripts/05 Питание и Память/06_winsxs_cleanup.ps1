@@ -2,7 +2,7 @@
 # DESC: Команда DISM StartComponentCleanup: удаляет старые копии компонентов Windows. Идёт 10–30 мин, НЕ прерывать и не выключать ПК!
 # TAGS: 2
 # ICON: 🧰
-# PRESET: potato,office
+# PRESET: potato
 # TIMEOUT: 2400
 
 #Requires -RunAsAdministrator

@@ -2,7 +2,7 @@
 # DESC: Приложения из Магазина не работают в фоне: меньше занято памяти и процессора. Их уведомления могут приходить, только пока они открыты. Обычные .exe не трогает. Windows 10 - настройкой, Windows 11 - политикой (общей настройки там больше нет). После перезахода
 # TAGS: 1
 # ICON: ✋
-# PRESET: potato,office,game
+# PRESET: potato
 # CHECK: if ([Environment]::OSVersion.Version.Build -ge 22000) { Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground' 2 } else { Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 }
 #Requires -RunAsAdministrator
 

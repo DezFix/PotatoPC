@@ -1,8 +1,7 @@
 ﻿# NAME: Приоритет для игр (MMCSS + графика)
-# DESC: Настраивает Multimedia SystemProfile: отклик 10%, приоритет GPU=8. Только геймерам, нужна перезагрузка
+# DESC: Настраивает Multimedia SystemProfile: отклик 10%, приоритет GPU=8. Современные игры этими настройками почти не пользуются, прироста FPS обычно нет, поэтому вне пресетов. Нужна перезагрузка
 # TAGS: 2
 # ICON: 🎮
-# PRESET: game
 # CHECK: Test-Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games' 'Scheduling Category' 'High'
 
 #Requires -RunAsAdministrator

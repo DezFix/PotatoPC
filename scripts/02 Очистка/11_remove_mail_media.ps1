@@ -2,7 +2,6 @@
 # DESC: Встроенные приложения, которыми многие пользуются: «Почта и Календарь», новый Outlook, OneNote из Магазина, медиаплеер Windows, «Запись голоса». Если почта настроена в них - сначала настройте её в другой программе. Программы из пакета Office не трогает
 # TAGS: 2
 # ICON: broom
-# PRESET: potato,game
 # CHECK: -not (Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { @('Microsoft.windowscommunicationsapps','Microsoft.OutlookForWindows','Microsoft.Office.OneNote','Microsoft.ZuneMusic','Microsoft.WindowsSoundRecorder') -contains $_.Name })
 # TIMEOUT: 900
 

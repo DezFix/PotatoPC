@@ -2,7 +2,7 @@
 # DESC: Служба WSAIFabricSvc держит ИИ-модели в памяти, на ПК с Copilot+ это могут быть гигабайты. Без неё не работают Recall, Click to Do и другие ИИ-функции на самом ПК, могут пропасть живые субтитры. Только Windows 11
 # TAGS: 1,win11
 # ICON: eye
-# PRESET: potato,game
+# PRESET: potato
 # CHECK: (Get-Service WSAIFabricSvc -ErrorAction Stop).StartType -eq 'Disabled'
 
 #Requires -RunAsAdministrator

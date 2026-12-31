@@ -1,8 +1,7 @@
 ﻿# NAME: Отключить OneDrive (облако Microsoft)
-# DESC: Закрывает OneDrive, убирает его из автозагрузки и запрещает синхронизацию политикой DisableFileSyncNGSC. Программу не удаляет, файлы в облаке и на диске не трогает - откат включает всё обратно
+# DESC: Закрывает OneDrive, убирает его из автозагрузки и запрещает синхронизацию политикой DisableFileSyncNGSC. Программу не удаляет, файлы в облаке и на диске не трогает - откат включает всё обратно. Вне пресетов: если «Документы» и «Рабочий стол» хранятся в OneDrive, файлы, которые есть только в облаке, не откроются
 # TAGS: 2
 # ICON: ☁️
-# PRESET: potato,game
 # CHECK: Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' 'DisableFileSyncNGSC' 1
 
 #Requires -RunAsAdministrator

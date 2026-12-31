@@ -1,8 +1,7 @@
 ﻿# NAME: Схема питания «Высокая производительность»
-# DESC: Включает план powercfg 8c5e7fda…: без экономии CPU. Где планов нет (ноутбуки с современным ждущим режимом) - режим питания «Макс. производительность». На ноутбуке быстрее съест батарею
+# DESC: Включает план powercfg 8c5e7fda…: без экономии CPU. Где планов нет (ноутбуки с современным ждущим режимом) - режим питания «Макс. производительность». На ноутбуке быстрее съест батарею. Вне пресетов: на Ryzen 9 с 3D-кэшем и двумя блоками ядер (7950X3D, 9950X3D) игры могут стать медленнее, а на других новых процессорах разница мала
 # TAGS: 1
 # ICON: 🔌
-# PRESET: game
 # CHECK: ((powercfg /getactivescheme | Out-String) -match '8c5e7fda|Высокая производительность|High performance') -or (Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' 'ActiveOverlayAcPowerScheme' 'ded574b5-45a0-4f42-8737-46345c09c238')
 
 # powercfg /setactive и /duplicatescheme пишут в HKLM — без прав админа скрипт

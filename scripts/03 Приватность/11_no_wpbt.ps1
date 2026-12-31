@@ -2,7 +2,7 @@
 # DESC: Через WPBT прошивка ноутбука или платы сама запускает в Windows программу производителя - даже после чистой переустановки. Отключает этот механизм. Драйверы не затрагиваются. Нужна перезагрузка
 # TAGS: 1
 # ICON: shield
-# PRESET: potato,office,game
+# PRESET: potato,game
 # CHECK: Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' 'DisableWpbtExecution' 1
 
 #Requires -RunAsAdministrator

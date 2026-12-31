@@ -1,8 +1,7 @@
 ﻿# NAME: Отключить Power Throttling
-# DESC: Windows не урезает частоту «фоновым» программам и не гонит их на энергоэффективные ядра (Intel 12-го поколения и новее). Игра и стрим/запись в фоне не просаживаются. На ноутбуке батарея сядет быстрее
+# DESC: Windows не урезает частоту «фоновым» программам и не гонит их на энергоэффективные ядра (Intel 12-го поколения и новее). Активную игру Windows и так не урезает, поэтому вне пресетов: помогает, только если в фоне просаживается стрим или запись. На ноутбуке батарея сядет быстрее
 # TAGS: 1
 # ICON: cpu
-# PRESET: game
 # CHECK: Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' 'PowerThrottlingOff' 1
 
 #Requires -RunAsAdministrator

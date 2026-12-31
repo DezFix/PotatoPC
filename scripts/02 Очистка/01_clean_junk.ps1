@@ -1,8 +1,8 @@
 ﻿# NAME: Чистка временных файлов (Temp, кэши, логи)
-# DESC: Удаляет только мусор по cleaner/rules.json: Temp, кэши браузеров/игр, DNS-кэш. Свои папки PotatoPC и данные пользователя защищены
+# DESC: Удаляет только мусор по cleaner/rules.json: Temp, кэши браузеров и программ, DNS-кэш. Кэш шейдеров, дампы сбоев, пункты «Осторожно» и открытые программы не трогает - они на вкладке «Очистка». Свои папки PotatoPC и данные пользователя защищены
 # TAGS: 1
 # ICON: 🧹
-# PRESET: potato,office,game
+# PRESET: potato
 # TIMEOUT: 1200
 
 $ErrorActionPreference = "Stop"
@@ -58,6 +58,14 @@ try {
     foreach ($g in $groups) {
         foreach ($item in $g.Items) {
             $iname = [string]$item.Name
+            # Здесь никто не спросит подтверждения, поэтому пункты «Осторожно» (пакеты NuGet, npm,
+            # медиакэш Adobe), дампы сбоев и шейдеры игр остаются вкладке «Очистка».
+            if ($item.Confirm -or $iname -match 'Дамп' -or [string]$g.Name -eq 'Шейдеры GPU') { continue }
+            $procs = @($item.Procs | Where-Object { $_ })
+            if ($procs.Count -and @(Get-Process -Name $procs -ErrorAction SilentlyContinue).Count) {
+                Write-Output ("[=] " + $iname + ": программа открыта - пропускаю")
+                continue
+            }
             if ([string]$item.Action -eq 'flushdns') {
                 foreach ($ln in (Invoke-CleanAction -Name 'flushdns')) { Write-Output ("[*] " + $ln) }
                 continue

@@ -2,7 +2,7 @@
 # DESC: С 2018 года Windows перестала сама сохранять копию реестра (папка RegBack пустая). Возвращает это и добавляет ежедневную копию в 12:30. Если реестр повредится и Windows не загрузится, его можно будет восстановить из копии
 # TAGS: 1
 # ICON: save
-# PRESET: office,game
+# PRESET: office
 # TIMEOUT: 600
 # CHECK: (Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Configuration Manager' 'EnablePeriodicBackup' 1) -and [bool](Get-ScheduledTask -TaskPath '\PotatoPC\' -TaskName 'RegistryBackup' -ErrorAction SilentlyContinue)
 

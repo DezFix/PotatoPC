@@ -2,7 +2,7 @@
 # DESC: Ставит Start=0 для 7 логгеров (DiagLog, SQM, WiFiSession и др.). Меньше постоянной записи на диск
 # TAGS: 1
 # ICON: 📝
-# PRESET: potato,office,game
+# PRESET: potato
 # CHECK: Test-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\WMI\Autologger\SQMLogger' 'Start' 0
 
 #Requires -RunAsAdministrator

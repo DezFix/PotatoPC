@@ -2,7 +2,7 @@
 # DESC: Выключает встроенного «Гостя» (ищется по SID, работает на русской и английской Windows). По умолчанию он и так выключен
 # TAGS: 1
 # ICON: 🚫
-# PRESET: potato,office,game
+# PRESET: office
 # CHECK: -not (Get-LocalUser -ErrorAction Stop | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' -and $_.Enabled })
 
 #Requires -RunAsAdministrator

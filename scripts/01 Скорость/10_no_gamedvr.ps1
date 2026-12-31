@@ -1,8 +1,8 @@
 ﻿# NAME: Выкл. фоновую запись игр (Game DVR)
-# DESC: Отключает GameDVR/AppCapture в реестре: +FPS, меньше лагов. Запись через Win+G перестанет работать
+# DESC: Отключает GameDVR/AppCapture в реестре: полезно слабому ПК, если фоновая запись была включена (с завода она выключена). Запись через Win+G перестанет работать
 # TAGS: 1
 # ICON: ⏺️
-# PRESET: potato,game
+# PRESET: potato
 # CHECK: Test-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
 
 #Requires -RunAsAdministrator

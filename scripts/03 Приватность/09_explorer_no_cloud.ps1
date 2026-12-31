@@ -2,7 +2,7 @@
 # DESC: «Быстрый доступ» и «Главная» перестают подтягивать файлы из облака Microsoft 365: меньше данных уходит в сеть, Проводник не ждёт ответа сервера при открытии
 # TAGS: 1
 # ICON: folder
-# PRESET: potato,office,game
+# PRESET: potato
 # CHECK: Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' 'ShowCloudFilesInQuickAccess' 0
 
 #Requires -RunAsAdministrator

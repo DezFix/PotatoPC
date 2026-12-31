@@ -87,6 +87,13 @@ Describe 'Плагины' {
         $mail | Should -BeNullOrEmpty
         @($Plugins | Where-Object { $_.FileName -eq '16_no_vbs.ps1' })[0].Presets.Count | Should -Be 0
     }
+    It 'пресет «Игровой» не вредит играм, а OneDrive не отключает ни один пресет' {
+        # Чистка стирает кэш шейдеров, план питания мешает Ryzen X3D, остальное игре ничего не даёт.
+        $harm = '01_clean_junk.ps1', '07_high_performance.ps1', '08_remove_xbox.ps1', '10_no_gamedvr.ps1', '11_remove_mail_media.ps1', '16_no_vbs.ps1'
+        @($Plugins | Where-Object { $_.Presets -contains 'game' -and $harm -contains $_.FileName }).Count | Should -Be 0
+        @($Plugins | Where-Object { $_.FileName -eq '02_no_onedrive.ps1' -and $_.Presets.Count -gt 0 }).Count | Should -Be 0
+        @($Plugins | Where-Object { $_.Presets -contains 'office' -and $_.FileName -eq '11_no_wpbt.ps1' }).Count | Should -Be 0
+    }
     It 'защита LSA: мешают только файлы, которые грузит lsass.exe' {
         $lsaPath = @($Plugins | Where-Object { $_.FileName -eq '09_lsa_protection.ps1' -and -not $_.IsUndo })[0].Path
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($lsaPath, [ref]$null, [ref]$null)
