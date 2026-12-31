@@ -1,5 +1,5 @@
 ﻿# NAME: Откат: Службы телеметрии
-# DESC: Возвращает службам DiagTrack, dmwappushservice и сборщику диагностики заводской режим запуска
+# DESC: Возвращает службам DiagTrack, dmwappushservice, InventorySvc и сборщику диагностики заводской режим запуска
 # TAGS: 1
 # ICON: undo
 
@@ -15,7 +15,8 @@ try {
         @{ Name = 'DiagTrack'; Mode = 'Automatic' },
         @{ Name = 'dmwappushservice'; Mode = 'Manual' },
         @{ Name = 'DcpSvc'; Mode = 'Manual' },
-        @{ Name = 'diagnosticshub.standardcollector.service'; Mode = 'Manual' }
+        @{ Name = 'diagnosticshub.standardcollector.service'; Mode = 'Manual' },
+        @{ Name = 'InventorySvc'; Mode = 'Automatic' }
     )
     foreach ($s in $restore) {
         if (-not (Get-Service -Name $s.Name -ErrorAction SilentlyContinue)) { continue }

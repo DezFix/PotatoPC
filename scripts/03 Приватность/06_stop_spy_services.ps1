@@ -1,15 +1,15 @@
 ﻿# NAME: Остановить службы телеметрии
-# DESC: Стоп + Startup=Disabled для DiagTrack, dmwappushservice, DiagnosticsHub. DcpSvc - в Manual (иначе сломается «Передача рядом»). Есть откат
+# DESC: Стоп + Startup=Disabled для DiagTrack, dmwappushservice, DiagnosticsHub и InventorySvc (Windows 11: сбор списка программ и совместимости). DcpSvc - в Manual (иначе сломается «Передача рядом»). Есть откат
 # TAGS: 1
 # ICON: 🔇
 # PRESET: potato,office,game
-# CHECK: (Get-Service DiagTrack -ErrorAction Stop).StartType -eq 'Disabled'
+# CHECK: (Get-Service DiagTrack -ErrorAction Stop).StartType -eq 'Disabled' -and @(Get-Service InventorySvc -ErrorAction SilentlyContinue | Where-Object { $_.StartType -ne 'Disabled' }).Count -eq 0
 
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
 try {
     $n = 0; $skip = 0
-    foreach ($s in @("DiagTrack","dmwappushservice","DcpSvc","diagnosticshub.standardcollector.service")) {
+    foreach ($s in @("DiagTrack","dmwappushservice","DcpSvc","diagnosticshub.standardcollector.service","InventorySvc")) {
         $svc = Get-Service -Name $s -ErrorAction SilentlyContinue
         if (-not $svc) { continue }
         try {

@@ -1,9 +1,9 @@
-﻿# NAME: Отключить ИИ-функции: Click to Do, Paint, Блокнот
-# DESC: Click to Do (анализ экрана, как Recall) и облачный ИИ в Paint (Cocreator, генерация картинок) и Блокноте выключены политиками. Текст и картинки не уходят в облако. Только Windows 11
+﻿# NAME: Отключить ИИ-функции: Click to Do, Параметры, Paint, Блокнот
+# DESC: Click to Do (анализ экрана, как Recall), ИИ-агент в «Параметрах» (в редакции Pro Windows может не послушаться) и облачный ИИ в Paint (Cocreator, генерация картинок) и Блокноте выключены политиками. Текст и картинки не уходят в облако. Только Windows 11
 # TAGS: 1,win11
 # ICON: eye
 # PRESET: potato,office,game
-# CHECK: (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'DisableClickToDo' 1) -and (Test-Reg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1)
+# CHECK: (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'DisableClickToDo' 1) -and (Test-Reg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1) -and (Test-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' 'DisableSettingsAgent' 1)
 
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
@@ -41,6 +41,8 @@ try {
     $set = @(
         @("HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", 'DisableClickToDo', 1),
         @("HKCU:\Software\Policies\Microsoft\Windows\WindowsAI", 'DisableClickToDo', 1),
+        # Официально политика заявлена для Enterprise и Education, в Pro - без гарантий.
+        @("HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", 'DisableSettingsAgent', 1),
         @($paint, 'DisableCocreator', 1),
         @($paint, 'DisableImageCreator', 1),
         @($paint, 'DisableGenerativeFill', 1),

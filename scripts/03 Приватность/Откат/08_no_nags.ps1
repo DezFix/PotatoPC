@@ -43,6 +43,8 @@ try {
         Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy" 'TailoredExperiencesWithDiagnosticDataEnabled'
         Write-Output "[*] Снимка нет - ставлю заводские значения."
     }
+    # В снимках старых версий этого параметра нет.
+    if (@($snap | Where-Object { $_.Name -eq 'EnableAccountNotifications' }).Count -eq 0) { Del-Prop "HKCU:\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications" 'EnableAccountNotifications' }
     Clear-Snapshots 'nags'
     Write-Output "[OK] Готово. Полностью - после перезахода в систему."
     exit 0

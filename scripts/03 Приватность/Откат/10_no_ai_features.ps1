@@ -1,5 +1,5 @@
 ﻿# NAME: Откат: Вернуть ИИ-функции
-# DESC: Снимает политики: Click to Do и ИИ в Paint и Блокноте снова доступны
+# DESC: Снимает политики: Click to Do, ИИ-агент в «Параметрах» и ИИ в Paint и Блокноте снова доступны
 # TAGS: 1
 # ICON: undo
 
@@ -40,6 +40,8 @@ try {
         Del-Prop "HKLM:\SOFTWARE\Policies\WindowsNotepad" 'DisableAIFeatures'
         Write-Output "[*] Снимка нет - снимаю политики."
     }
+    # В снимках старых версий этого параметра нет.
+    if (@($snap | Where-Object { $_.Name -eq 'DisableSettingsAgent' }).Count -eq 0) { Del-Prop "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI" 'DisableSettingsAgent' }
     Clear-Snapshots 'aifeatures'
     Write-Output "[OK] Готово. Click to Do вернётся после перезагрузки."
     exit 0

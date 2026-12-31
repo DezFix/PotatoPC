@@ -1,9 +1,9 @@
 ﻿# NAME: Убрать навязчивые предложения Windows
-# DESC: Без экрана «Давайте завершим настройку» и «Добро пожаловать» после обновлений, рекламы в Параметрах, значка Spotlight на рабочем столе и рекламы по данным диагностики
+# DESC: Без экрана «Давайте завершим настройку» и «Добро пожаловать» после обновлений, рекламы и предложений OneDrive и Microsoft 365 в Параметрах, значка Spotlight на рабочем столе и рекламы по данным диагностики
 # TAGS: 1
 # ICON: ban
 # PRESET: potato,office,game
-# CHECK: Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0
+# CHECK: (Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement' 'ScoobeSystemSettingEnabled' 0) -and (Test-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications' 'EnableAccountNotifications' 0)
 
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
@@ -48,6 +48,8 @@ try {
         @($cdm, 'SubscribedContent-338393Enabled', 0),
         @($cdm, 'SubscribedContent-353694Enabled', 0),
         @($cdm, 'SubscribedContent-353696Enabled', 0),
+        # Windows 11: уведомления об аккаунте Microsoft в «Параметрах» (OneDrive, Microsoft 365).
+        @("HKCU:\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications", 'EnableAccountNotifications', 0),
         # Windows 11: значок «Узнать об изображении» (Bing) на рабочем столе.
         @($cc, 'DisableSpotlightCollectionOnDesktop', 1),
         # Персональная реклама и советы по данным диагностики.
